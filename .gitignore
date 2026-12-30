@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Local editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Build and release output
+/build/
+/dist/
+target/
