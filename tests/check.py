@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from urllib.parse import quote
 import re
 import shutil
 import subprocess
@@ -74,10 +75,13 @@ def check_rex(tmp, repo):
     cli = ROOT / "bin" / "rex-plugin"
     sock = tmp / "server.sock"
     endpoint = "unix://" + str(sock)
-    editor = tmp / "test editor"
-    editor.write_text('#!/bin/sh\n[ "$#" -eq 1 ] || exit 1\nprintf "%s" "$1" > "$HOME/selected"\n')
+    tools = tmp / "test tools"
+    tools.mkdir()
+    editor = tools / "zed"
+    editor.write_text('#!/bin/sh\nprintf "%s\\0" "$@" > "$HOME/selected"\n')
     editor.chmod(0o755)
-    env = dict(os.environ, VISUAL=str(editor), HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / "config"),
+    env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", TMPDIR=str(tmp),
+               VISUAL="false", EDITOR="false", HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / "config"),
                XDG_STATE_HOME=str(tmp / "state"))
     for key in ("REX_BLOCK", "REX_SERVER", "REX_CLIENT", "REX_CONFIG"):
         env.pop(key, None)
@@ -93,6 +97,7 @@ def check_rex(tmp, repo):
     def query(*args):
         return json.loads(rex(*args))
 
+    peer = None
     server = subprocess.Popen(["rex", "server", "run", "--listen", endpoint,
                                "--state-dir", tmp / "rex", "--config", config,
                                "--restore=false", "--log-level", "warn"], env=env)
@@ -142,7 +147,7 @@ def check_rex(tmp, repo):
             data = query("block", "call", "-b", block, "list_dir", '{"limit":1,"files":true}')
             return Path(data["path"]).resolve()
 
-        def launch(key):
+        def launch(key, directory=repo):
             # A client resolves the binding first, then submits the named action.
             action = next(b["action"] for b in keymap["bindings"] if b["keys"] == [key])
             request = dict(action=action, block_id=pane, origin="key")
@@ -152,7 +157,8 @@ def check_rex(tmp, repo):
             layer = next(l for l in view["layers"] if l["layer_id"] == result["layer_id"])
             assert layer["kind"] == "floating" and view["focused_block_id"] == block
             assert layer["blocks"][0]["flavor"] == "com.superlogical.terminal.shell"
-            eventually(lambda: cwd(block) == repo, "wrong popup directory")
+            eventually(lambda: cwd(block) == directory, "wrong popup directory")
+            assert layer["blocks"][0]["host_id"] == view["layers"][0]["blocks"][0]["host_id"]
             return block
 
         def capture(block):
@@ -256,7 +262,7 @@ def check_rex(tmp, repo):
         visible("Search › touch")
         close(files, "enter")
         selected = tmp / "selected"
-        assert selected.read_text() == str(next(repo.glob("*.MD")))
+        assert selected.read_bytes().split(b"\0") == [b"--", bytes(repo), bytes(next(repo.glob("*.MD"))), b""]
         assert not (repo / "BAD").exists()
 
         files = launch("alt+f")
@@ -282,14 +288,100 @@ def check_rex(tmp, repo):
         visible("Search › report.csv")
         eventually(lambda: divider() == 61, "Escape did not restore the resized layout")
         close(files, "esc")
-        assert selected.read_text() == str(next(repo.glob("*.MD")))
+        assert selected.read_bytes().split(b"\0") == [b"--", bytes(repo), bytes(next(repo.glob("*.MD"))), b""]
         git = launch("alt+g")
         eventually(lambda: "sample repo" in capture(git), "wrong LazyGit repository")
-        close(git, "q")
-        print("PASS: Rex config, bindings, pane cwd, floating layers, previews, editor, cancellation and focus")
+        close(git, "esc")
+        print("PASS: local Zed project/file arguments, focus and LazyGit Escape")
+
+        def forced_close(block, temp_root):
+            # Observe only this isolated PTY and its descendants. Never kill by name.
+            pid = query("block", "call", "-b", block, "process")["child"]["pid"]
+
+            def processes():
+                return [tuple(map(int, line.split())) for line in
+                        output("ps", "-axo", "pid=,ppid=,pgid=").splitlines() if line.strip()]
+
+            tracked = {pid}
+            snapshot = processes()
+            while True:
+                children = {p for p, parent, group in snapshot if parent in tracked or group == pid}
+                if children <= tracked:
+                    break
+                tracked.update(children)
+            rex("block", "close", block)
+            eventually(lambda: not any(p in tracked or group == pid for p, _, group in processes()),
+                       "child process survived closing its block")
+            eventually(lambda: not list(temp_root.glob("rex-plugin*")), "temporary files survived close")
+            eventually(lambda: len(window()["layers"]) == 1, "floating layer survived close")
+            assert window()["focused_block_id"] == pane
+
+        files = launch("alt+f")
+        visible("Files ›")
+        press("tab")
+        visible("Esc/Tab back")
+        forced_close(files, tmp)
+        print("PASS: forced close of nested fzf, child processes and temporary files")
+
+        # Use two real host IDs. Never call a user's remote server or their Zed.
+        remote = tmp / "peer"
+        remote.mkdir()
+        workspace = remote / "remote work #1"
+        output("git", "init", "-q", "-b", "main", workspace)
+        target = workspace / "A's 中文 100% #?.md"
+        target.write_text("# RemoteQuartz\n")
+        peer_sock = remote / "peer.sock"
+        peer_uri = "unix://" + str(peer_sock)
+        peer_env = dict(env, HOME=str(remote), TMPDIR=str(remote), REX_SERVER=peer_uri,
+                        XDG_CONFIG_HOME=str(remote / "config"), XDG_STATE_HOME=str(remote / "state"),
+                        REX_CONFIG=str(remote / "empty.lua"))
+        peer = subprocess.Popen(["rex", "server", "run", "--listen", peer_uri,
+                                 "--config", peer_env["REX_CONFIG"], "--state-dir", remote / "rex",
+                                 "--restore=false", "--log-level", "warn"], env=peer_env)
+        eventually(peer_sock.exists, "second Rex server did not start")
+        identity = json.loads(output("rex", "-S", peer_uri, "--autostart=false",
+                                     "whoami", "--json", env=peer_env))["host_id"]
+        assert identity != query("whoami", "--json")["host_id"]
+        host = dict(label="Work Host", endpoints=[peer_uri], host_id=identity)
+        host_id = query("api", "call", "hosts.put", json.dumps({"host": host}))["host"]["id"]
+        config.write_text('rex_plugin_ssh = { ["Work Host"] = "dev@my-alias:2222" }\n' + installed)
+        rex("config", "reload")
+        session = query("new", "Peer", "--host", host_id, "-c", str(workspace),
+                        "--json", "--", "/bin/sh")
+        sid = session["session_id"]
+        pane = session["initial_windows"][0]["block_ids"][0]
+        assert query("block", "inspect", pane, "--json")["block"]["host_id"] == identity
+        files = launch("alt+f", workspace)
+        visible("RemoteQuartz")
+        press("tab")
+        visible("Esc/Tab back")
+        forced_close(files, remote)
+        git = launch("alt+g", workspace)
+        eventually(lambda: "remote work" in capture(git), "remote LazyGit failed")
+        close(git, "esc")
+        git = launch("alt+g", workspace)
+        eventually(lambda: "remote work" in capture(git), "remote LazyGit failed to reopen")
+        forced_close(git, remote)
+
+        # Stand in for the Rex App's URL handler. Verify both paths, in order.
+        relay = remote / "bin"
+        relay.mkdir()
+        stub = relay / "rex"
+        stub.write_text(editor.read_text())
+        stub.chmod(0o755)
+        args_env = dict(peer_env, PATH=f"{relay}:{peer_env['PATH']}", REX_PLUGIN_SSH="dev@my-alias:2222")
+        output(LIB / "edit", target.name, env=args_env, cwd=workspace)
+        urls = ["zed://ssh/dev@my-alias:2222" + quote(str(path)) for path in (workspace, target)]
+        assert (remote / "selected").read_bytes().decode().split("\0") == [
+            "--autostart=false", "open", *urls, ""]
+        rex("kill", sid)
+        print("PASS: second Rex host, host routing, Zed SSH URLs, remote Esc and forced close")
     finally:
         server.terminate()
         server.wait(timeout=8)
+        if peer is not None:
+            peer.terminate()
+            peer.wait(timeout=8)
 
 
 if __name__ == "__main__":

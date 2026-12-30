@@ -4,23 +4,24 @@ Open a file finder or LazyGit in a floating [Rex](https://www.superlogical.com/r
 
 | Shortcut on Mac | Action | Controls |
 | --- | --- | --- |
-| **⌥ F** | Browse a directory tree with live previews | Type to search, Tab for a full preview, Enter to open, Esc to cancel |
-| **⌥ G** | Open LazyGit in the current project | Use LazyGit normally, then press q to quit |
+| **⌥ F** | Browse a directory tree with live previews | Type to search, Tab for a full preview, Enter for Zed, Esc to cancel |
+| **⌥ G** | Open LazyGit in the current project | Esc backs out of a dialog and closes LazyGit at the top level. The q key also quits |
 
-Each terminal block opens centered over its source window. When the program exits, the floating block closes. Both actions are also available under **Rex Plugin** in the command palette.
+Each shortcut creates a native Rex terminal block in a floating layer of the source window. Tab expands the preview inside the same block. When the program exits, the block closes. LazyGit receives its own configuration overlay, leaving your normal LazyGit settings intact. Both actions are also available under **Rex Plugin** in the command palette.
 
 ## Install
 
-Use a local Rex terminal with the `rex` CLI on your PATH. Tested on macOS with Rex Server `1.1.0-preview.4`, fzf `0.77.0` and Homebrew 7. The plugin declines remote panes so a remote path cannot open an unrelated local directory.
+Install on the Mac running Rex. The `rex` and `zed` commands must be on your PATH. Tested on macOS with Rex Server `1.1.0-preview.4`, fzf `0.77.0` and Homebrew 7. If your existing Zed installation already provides the CLI, skip the cask install.
 
 ```sh
+brew install --cask zed
 brew tap bqx619/tap
 brew trust --formula bqx619/tap/rex-plugin
 brew install bqx619/tap/rex-plugin
 rex-plugin setup
 ```
 
-On older Homebrew versions without `brew trust`, skip that line. Homebrew installs fzf, fd, LazyGit, Glow, xan and bat.
+On older Homebrew versions without `brew trust`, skip that line. The formula checks for the Zed CLI and installs fzf, fd, LazyGit, Glow, xan and bat.
 
 ### Configure or remove
 
@@ -44,7 +45,7 @@ With an empty query the left pane shows the current directory, folders first. Ex
 | --- | --- |
 | ↑ / ↓ | Select a file or folder |
 | → / ← | Expand a folder or collapse it or its parent. While searching, move the text cursor |
-| Enter or double-click | Toggle the selected folder or edit the file |
+| Enter or double-click | Toggle the selected folder or open the file in Zed |
 | Tab | Fill the floating block with the selected preview |
 | Drag the divider | Resize the list and preview within the floating block |
 | Ctrl + R | Cycle through 75% right, 45% right, 65% below and the default 60% right. The default moves below in narrow terminals |
@@ -74,13 +75,31 @@ Both views wrap long lines and preview up to 256 KiB. For code and plain text, t
 | Markdown, MDX | `glow` with image loading disabled |
 | CSV, TSV | `xan` for up to 100 rows. If columns or cells would be omitted, the preview switches to vertical records or the original text |
 
-Enter passes the original file to `VISUAL` or `EDITOR` when set in the Rex process environment. Otherwise it uses the default macOS text editor (`open -t`) or `vi` on other systems. A terminal editor stays in the floating block until it exits.
+## Opening projects in Zed
+
+Enter opens the pane directory as the project and the selected file inside it. On the local machine the plugin calls `zed -- "$directory" "$file"`. The root stays at the directory where you launched the finder, even when you select a file several folders down.
+
+### Other Rex hosts
+
+Use a Rex remote session or a pane created with `--host`. The floating block runs on the source host. An ordinary `ssh` process inside a local shell does not make that shell a Rex remote block.
+
+- The target needs a POSIX shell and the tool you launch. For LazyGit use a version with `--override-config-file`. For the finder use fzf and Perl. With fzf 0.77+ and fd you get the full tree and reader. Older fzf or missing fd selects a flat search. Debian's `fdfind` and `batcat` names are supported. Missing preview renderers fall back to text.
+- The launcher supplies small helper scripts through the Rex terminal command. It writes them in a private temporary directory for the block lifetime. There is no remote package install or permanent watcher. The target needs an executable temporary directory.
+- Remote Enter uses `rex open` to send two [Zed SSH links](https://zed.dev/docs/remote-development) to the client in order, first the pane directory and then the selected file. The file stays on the host. Rex Remote Control must be enabled on the client, and Zed must be able to reach the same account over SSH. Zed can prompt for SSH authentication and install its own server on first use.
+- An SSH endpoint from Rex takes precedence over the Rex host label. Otherwise the label should resolve as an SSH alias on your Mac. To override either, define `rex_plugin_ssh` **above** the generated section of your Rex `init.lua` and run `rex config reload`. Keys can be Rex host labels or host IDs. Values are SSH aliases or `[user@]host[:port]`. Keep credentials in your local SSH configuration.
+
+```lua
+rex_plugin_ssh = {
+  ["Work Host"] = "work-ssh",
+  ["Lab"] = "dev@lab.example.org:2222",
+}
+```
 
 ## Development
 
 The Lua module queries the source terminal block and creates a floating terminal through `session.new_layer`. Small scripts connect fzf to the renderers and editor. The repository uses [these development guidelines](AGENTS.md) in Chinese.
 
-With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`. The tests start a private Rex server and use a temporary configuration, Git repository and editor. To test a Homebrew installation instead, set `REX_PLUGIN_PREFIX` to the output of `brew --prefix rex-plugin`.
+With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`. The tests start two isolated Rex servers, inspect block placement and process cleanup, and capture Zed arguments and remote URLs without opening a desktop app or contacting your hosts. To test a Homebrew installation instead, set `REX_PLUGIN_PREFIX` to the output of `brew --prefix rex-plugin`.
 
 ## License
 

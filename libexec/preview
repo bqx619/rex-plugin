@@ -9,7 +9,7 @@ case "$file" in /*) ;; *) file=./$file ;; esac
 if [ -d "$file" ]; then
   cd "$file"
   printf 'Folder · Enter to expand or collapse\n\n'
-  fd -HI --max-depth 1 --color never --strip-cwd-prefix \
+  fd -HI --threads 1 --max-depth 1 --color never --strip-cwd-prefix \
     -E .git -E node_modules -E target -E .venv | head -100 | LC_ALL=C tr -d '\000-\011\013-\037\177'
   exit
 fi
@@ -30,8 +30,17 @@ sample() {
 }
 
 text() {
-  head -c 262144 < "$file" | bat --paging=never --style=numbers --force-colorization \
-    --sanitize=always --file-name="$file"
+  if [ -n "${REX_PLUGIN_SSH:-}" ]; then
+    # Older bat/batcat versions lack --sanitize. Strip controls before piping.
+    if command -v bat >/dev/null 2>&1; then
+      sample | bat --paging=never --style=numbers --force-colorization --file-name="$file" 2>/dev/null || sample
+    else
+      sample
+    fi
+  else
+    head -c 262144 < "$file" | bat --paging=never --style=numbers --force-colorization \
+      --sanitize=always --file-name="$file"
+  fi
 }
 
 table() {

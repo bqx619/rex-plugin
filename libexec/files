@@ -5,16 +5,39 @@ set -eu
 unset FZF_DEFAULT_COMMAND FZF_DEFAULT_OPTS FZF_DEFAULT_OPTS_FILE
 export REX_PLUGIN_DIR="${0%/*}"
 if [ -d "$REX_PLUGIN_DIR/tools" ]; then PATH=$REX_PLUGIN_DIR/tools:$PATH; fi
-for tool in fzf glow xan bat fd; do
+tools="fzf perl"
+if [ -z "${REX_PLUGIN_SSH:-}" ]; then tools="$tools glow xan bat fd zed"; fi
+for tool in $tools; do
   if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "Missing $tool. Check the rex-plugin Homebrew dependencies." >&2
+    echo "Missing $tool on the pane host. Install it and check PATH." >&2
     exit 1
   fi
 done
 
+# A stock Linux host may only have a distribution fzf and no fd. Keep file
+# selection and Enter working without installing anything on that host.
+if [ -n "${REX_PLUGIN_SSH:-}" ]; then
+  version=$(fzf --version)
+  case "$version" in
+    0.*) minor=${version#0.}; minor=${minor%%[!0-9]*} ;;
+    *) minor=77 ;;
+  esac
+  if [ "${minor:-0}" -lt 77 ] || ! command -v fd >/dev/null 2>&1; then
+    export SHELL=/bin/sh
+    find . \( -name .git -o -name node_modules -o -name target -o -name .venv \) -prune \
+      -o -type f -print0 | fzf --read0 --layout=reverse --prompt='Files › ' \
+      --header='Enter open in Zed · Esc close' \
+      --preview='"$REX_PLUGIN_DIR/preview" {}' --preview-window=right,60%,wrap \
+      --bind='enter:execute("$REX_PLUGIN_DIR/edit" {})+abort' || [ "$?" -eq 130 ]
+    exit
+  fi
+fi
+
 REX_PLUGIN_TREE=$(mktemp "${TMPDIR:-/tmp}/rex-plugin-tree.XXXXXXXX")
 export REX_PLUGIN_TREE
 trap 'rm -- "$REX_PLUGIN_TREE"' EXIT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
 
 # Switch sources only at the boundary between browsing and searching.
 change='case "$FZF_PROMPT:$FZF_QUERY" in

@@ -1,0 +1,3 @@
+# In a subview, Esc still dismisses the current dialog or cancels the operation.
+quitOnTopLevelReturn: true
+disableStartupPopups: true

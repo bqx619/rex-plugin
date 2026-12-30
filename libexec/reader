@@ -9,8 +9,7 @@ jump='case "$FZF_QUERY" in
 esac'
 
 # fzf reserves at least one result row. Use that row as the help bar.
-printf '%s\n' '↑↓ scroll · PgUp/PgDn · u/d half page · g line · Esc/Tab back' |
-  fzf --layout=reverse --disabled --no-input --no-info --no-separator --pointer='' \
+exec fzf --layout=reverse --disabled --no-input --no-info --no-separator --pointer='' \
     --with-shell='/bin/sh -c' --prompt='Go to line › ' \
     --preview='"$REX_PLUGIN_DIR/preview" "$REX_PLUGIN_FILE"' \
     --preview-window='up,99%,border-none,wrap' \
@@ -20,5 +19,6 @@ printf '%s\n' '↑↓ scroll · PgUp/PgDn · u/d half page · g line · Esc/Tab 
     --bind='pgup,b:preview-page-up,pgdn,space:preview-page-down' \
     --bind='u:preview-half-page-up,d:preview-half-page-down' \
     --bind='home:preview-top,end,G:preview-bottom' \
-    --bind='g:show-input' --bind="enter:transform:$jump" \
-    || [ "$?" -eq 130 ]
+    --bind='g:show-input' --bind="enter:transform:$jump" <<'HELP'
+↑↓ scroll · PgUp/PgDn · u/d half page · g line · Esc/Tab back
+HELP

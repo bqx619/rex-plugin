@@ -1,0 +1,36 @@
+# Invoked by the destination Rex server. Never use the origin host's PATH.
+set -eu
+tool=$1
+cd "$2" || exit 1
+export REX_PLUGIN_SSH="$3"
+shift 3
+if ! command -v "$tool" >/dev/null 2>&1 || ! command -v rex >/dev/null 2>&1; then
+  login_path=$("${SHELL:-/bin/sh}" -lc 'printenv PATH' 2>/dev/null | tail -1)
+  [ -z "$login_path" ] || PATH=$PATH:$login_path
+fi
+
+umask 077
+dir=$(mktemp -d "${TMPDIR:-/tmp}/rex-plugin.XXXXXXXX")
+trap 'rm -r -- "$dir"' EXIT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
+while [ "$#" -gt 0 ]; do
+  printf '%s' "$2" > "$dir/$1"
+  shift 2
+done
+if [ "$tool" = lazygit ]; then
+  lazygit --override-config-file "$dir/lazygit.yml"
+  exit
+fi
+
+# Debian packages may install these tools under alternate names.
+for pair in fd:fdfind bat:batcat; do
+  name=${pair%:*}
+  alternate=${pair#*:}
+  if ! command -v "$name" >/dev/null 2>&1 && command -v "$alternate" >/dev/null 2>&1; then
+    ln -s "$(command -v "$alternate")" "$dir/$name"
+  fi
+done
+PATH=$dir:$PATH
+chmod 700 "$dir/files" "$dir/tree" "$dir/reader" "$dir/edit" "$dir/preview"
+"$dir/files"
