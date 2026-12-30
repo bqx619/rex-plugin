@@ -7,6 +7,8 @@ export REX_LIST_KEYS='left,right,ctrl-r,ctrl-p,ctrl-n,ctrl-j,ctrl-k,shift-tab'
 export REX_DIGITS='0,1,2,3,4,5,6,7,8,9'
 export REX_FULL='default,up,99%,border-none,wrap'
 
+# Tab arms result-final before inspecting the selection. A ready match consumes
+# it immediately. Otherwise it runs once when the current scan completes.
 # Borderless labels are private fzf state. Saving the actual size preserves a
 # mouse-dragged split. fzf accepts these content dimensions directly.
 # Width-dependent renderers reflow in the background while the previous
@@ -24,7 +26,7 @@ if [ "$FZF_INPUT_STATE" = hidden ]; then
       "${FZF_COLUMNS}x${FZF_LINES}:"*) layout="default,${FZF_LIST_LABEL#*:},wrap" ;;
       *) layout="" ;; # Window resized while reading. Restore the adaptive split.
     esac
-    echo "unbind($REX_DIGITS,$REX_READ_KEYS)+rebind($REX_LIST_KEYS)+change-input-label()+show-input+show-header+change-footer($REX_BROWSE_HINT)+change-preview-window($layout)$redraw"
+    echo "unbind(result-final,$REX_DIGITS,$REX_READ_KEYS)+rebind($REX_LIST_KEYS)+change-input-label()+show-input+show-header+change-footer($REX_BROWSE_HINT)+change-preview-window($layout)$redraw"
   fi
 elif [ "$FZF_KEY" = esc ]; then
   echo abort
@@ -34,7 +36,7 @@ elif [ "$FZF_MATCH_COUNT" -gt 0 ]; then
   else
     split="down,$FZF_PREVIEW_LINES,border-top"
   fi
-  echo "change-list-label(${FZF_COLUMNS}x${FZF_LINES}:$split)+hide-input+hide-header+change-footer($REX_READ_HINT)+change-preview-window($REX_FULL)+preview-top+unbind($REX_LIST_KEYS)+rebind($REX_READ_KEYS)$redraw"
+  echo "change-list-label(${FZF_COLUMNS}x${FZF_LINES}:$split)+hide-input+hide-header+change-footer($REX_READ_HINT)+change-preview-window($REX_FULL)+preview-top+unbind(result-final,$REX_LIST_KEYS)+rebind($REX_READ_KEYS)$redraw"
 fi'
 
 # Read only digits while jumping. Never replace the search text with a number.

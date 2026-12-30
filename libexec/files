@@ -61,9 +61,11 @@ perl "$REX_PLUGIN_DIR/tree" list | fzf --read0 --delimiter='\t' --with-nth='{1}'
   --preview='exec "$REX_PLUGIN_DIR/preview" {s2..}' \
   --preview-window='right,60%,wrap,border-left,<50(down,55%,wrap,border-top)' \
   --bind='ctrl-r:change-preview-window(default,right,75%,wrap,border-left|default,right,45%,wrap,border-left|default,down,65%,wrap,border-top|)' \
-  --bind="start:unbind($REX_READ_KEYS,$REX_DIGITS)" \
+  --bind="start:unbind($REX_READ_KEYS,$REX_DIGITS,result-final)" \
   --bind='resize:transform:if [ "$FZF_INPUT_STATE" != hidden ]; then echo "change-preview-window()"; fi' \
-  --bind="tab,esc,q:transform:$switch" \
+  --bind="tab:rebind(result-final)+transform:$switch" \
+  --bind="esc,q:transform:$switch" \
+  --bind="result-final:unbind(result-final)+transform:$switch" \
   --bind='ctrl-p:up,ctrl-n:down,up:trigger(ctrl-p,k),down:trigger(ctrl-n,j)' \
   --bind="home,end:transform:$navigate" \
   --bind='j:preview-down,k:preview-up,u:preview-half-page-up,d:preview-half-page-down' \
@@ -71,7 +73,7 @@ perl "$REX_PLUGIN_DIR/tree" list | fzf --read0 --delimiter='\t' --with-nth='{1}'
   --bind="g:rebind($REX_DIGITS)+change-input-label(L)+change-footer(Go to line › )" \
   --bind="bspace,$REX_DIGITS:transform:$digit" \
   --bind='pgup:preview-page-up,pgdn:preview-page-down' \
-  --bind="change:transform:$change" \
+  --bind="change:unbind(result-final)+transform:$change" \
   --bind='left:transform:exec perl "$REX_PLUGIN_DIR/tree" left {s2..}' \
   --bind='right:transform:exec perl "$REX_PLUGIN_DIR/tree" right {s2..}' \
   --bind="enter,double-click:transform:$enter" \

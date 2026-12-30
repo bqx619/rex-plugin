@@ -55,7 +55,9 @@ With an empty query the left pane shows the current directory, folders first. Ex
 
 ### Full preview
 
-Press **Tab** on a file or folder. The same fzf process expands the current preview without switching terminal screens. **Esc**, **Tab** or **q** returns to the same query, selection and expanded folders. The split keeps its exact size when the window is unchanged. Resizing the window restores the adaptive layout, with the preview below the list in narrow windows.
+Press **Tab** on a file or folder. If the search is still running and has no matches yet, press Tab once. The preview opens when the search finishes with a match. Editing the query cancels the pending request. Esc closes the finder while waiting.
+
+The same fzf process expands the current preview without switching terminal screens. **Esc**, **Tab** or **q** returns to the same query, selection and expanded folders. The split keeps its exact size when the window is unchanged. Resizing the window restores the adaptive layout, with the preview below the list in narrow windows.
 
 | Control | Action |
 | --- | --- |

@@ -455,6 +455,7 @@ def check_rex(tmp, repo):
         output("git", "init", "-q", "-b", "main", workspace)
         target = workspace / "A's 中文 100% #?.md"
         target.write_text("# RemoteQuartz\n")
+        (workspace / "z-arrival.txt").write_text("Delayed match\n")
         peer_sock = remote / "peer.sock"
         peer_uri = "unix://" + str(peer_sock)
         peer_env = dict(env, HOME=str(remote), TMPDIR=str(remote), REX_SERVER=peer_uri,
@@ -467,6 +468,16 @@ def check_rex(tmp, repo):
         interpreter.write_text('#!/bin/sh\necho "$1" >> "$HOME/perl-argv"\nexec "' +
                                shutil.which("perl") + '" "$@"\n')
         interpreter.chmod(0o755)
+        # Hold the recursive scan until the test has sent Tab on an empty list.
+        gate = remote / "hold-scan"
+        scanner = remote_bin / "fd"
+        scanner.write_text(
+            '#!/bin/sh\nif [ "$1" = -0 ]; then\n'
+            '  while [ -f "$HOME/hold-scan" ]; do sleep 0.02; done\n'
+            'fi\nexec "$REAL_FD" "$@"\n'
+        )
+        scanner.chmod(0o755)
+        peer_env["REAL_FD"] = shutil.which("fd")
         peer_env["PATH"] = str(remote_bin) + ":" + peer_env["PATH"]
         peer = subprocess.Popen(["rex", "server", "run", "--listen", peer_uri,
                                  "--config", peer_env["REX_CONFIG"], "--state-dir", remote / "rex",
@@ -487,6 +498,46 @@ def check_rex(tmp, repo):
         files = launch("alt+f", workspace)
         visible("RemoteQuartz")
         assert any(line.endswith("/tree") for line in (remote / "perl-argv").read_text().splitlines())
+        def early_tab(query_text):
+            gate.touch()
+            rex("send", "-b", files, query_text)
+            visible(f"Search › {query_text}")
+            eventually(lambda: "0/" in capture(files).splitlines()[0], "search did not start empty")
+            press("tab")
+
+        early_tab("arrival")
+        time.sleep(0.1)  # Keep the scanner paused until fzf has processed the keystroke.
+        gate.unlink()
+        visible("Esc/Tab back")
+        visible("Delayed match")
+        press("esc")
+        visible("Search › arrival")
+        press("ctrl+u")
+        visible("Files ›")
+        # A deferred request belongs to the query that received Tab.
+        early_tab("arri")
+        rex("send", "-b", files, "val")
+        visible("Search › arrival")
+        gate.unlink()
+        visible("Delayed match")
+        visible("Search › arrival")
+        # A completed query with no matches must not open the next query.
+        rex("send", "-b", files, "X")
+        visible("0/2")
+        press("tab")
+        press("backspace")
+        visible("Delayed match")
+        visible("Search › arrival")
+        press("ctrl+u")
+        visible("Files ›")
+        early_tab("arrival")
+        close(files, "esc")
+        gate.unlink()
+        assert not (remote / "selected").exists()
+        print("PASS: early Tab, changed query, no matches and Escape during the scan")
+
+        files = launch("alt+f", workspace)
+        visible("RemoteQuartz")
         press("tab")
         visible("Esc/Tab back")
         forced_close(files, remote)
