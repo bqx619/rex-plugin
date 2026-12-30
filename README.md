@@ -55,7 +55,7 @@ With an empty query the left pane shows the current directory, folders first. Ex
 
 ### Full preview
 
-Press **Tab** on a file or folder. The same fzf process expands the current preview without switching terminal screens. **Esc**, **Tab** or **q** returns to the same query, selection, expanded folders and split size.
+Press **Tab** on a file or folder. The same fzf process expands the current preview without switching terminal screens. **Esc**, **Tab** or **q** returns to the same query, selection and expanded folders. The split keeps its exact size when the window is unchanged. Resizing the window restores the adaptive layout, with the preview below the list in narrow windows.
 
 | Control | Action |
 | --- | --- |
@@ -64,11 +64,11 @@ Press **Tab** on a file or folder. The same fzf process expands the current prev
 | Page Up / Page Down or b / Space | Scroll one page |
 | u / d | Scroll half a page up or down |
 | Home / End | Jump to the top or bottom |
-| g, then a line number and Enter | Go to a line in the rendered preview. Esc cancels the line prompt |
+| g, then a line number and Enter | Go to a line in the rendered preview. Backspace corrects the number and Esc cancels the prompt |
 
 [The fzf manual](https://github.com/junegunn/fzf/blob/v0.77.0/man/man1/fzf.1) lists Shift + ↑ and Shift + ↓ as the default preview scroll keys. Rex Plugin binds the paging and navigation actions and adds the line prompt.
 
-Both views wrap long lines and preview up to 256 KiB. Large code and text previews show the first 16 KiB immediately. After the cursor stays on one file for 160 ms, a background render fills in the remaining sample. Moving to another file cancels that work. Preview data lives in a private temporary directory that the finder removes when it exits. For code and plain text, the displayed line numbers correspond to the source. Markdown and tables use rendered lines. Open the original in your editor to read past the preview limit.
+Both views wrap long lines and preview up to 256 KiB. Code and text arrive as a single stream so that scrolling stays in place while rendering finishes. A large file may take longer to show its first lines on the first visit. The finder caches up to four completed large previews in its private temporary directory when Perl’s Digest::SHA module is available. Changing the filename or sampled bytes invalidates the match. Closing the finder removes this directory. For code and plain text, the displayed line numbers correspond to the source. Markdown and tables use rendered lines. Open the original in your editor to read past the preview limit.
 
 | Content | Renderer |
 | --- | --- |
@@ -84,7 +84,7 @@ Enter opens the pane directory as the project and the selected file inside it. O
 
 Use a Rex remote session or a pane created with `--host`. The floating block runs on the source host. An ordinary `ssh` process inside a local shell does not make that shell a Rex remote block.
 
-- The target needs a POSIX shell and the tool you launch. For LazyGit use a version with `--override-config-file`. For the finder use fzf and Perl. With fzf 0.77+ and fd you get the full tree and reader. Older fzf or missing fd selects a flat search. Debian's `fdfind` and `batcat` names are supported. Missing preview renderers fall back to text.
+- The target needs a POSIX shell and the tool you launch. For LazyGit use a version with `--override-config-file`. For the finder use fzf and Perl. With fzf 0.77+ and fd you get the full tree and reader. Older fzf or missing fd selects a flat search. The tree runs with the target host’s `perl` on PATH, regardless of the Perl version on the Mac. Debian’s `fdfind` and `batcat` names are supported. Missing preview renderers fall back to text.
 - The launcher supplies small helper scripts through the Rex terminal command. It writes them in a private temporary directory for the block lifetime. There is no remote package install or permanent watcher. The target needs an executable temporary directory.
 - Remote Enter uses `rex open` to send two [Zed SSH links](https://zed.dev/docs/remote-development) to the client in order, first the pane directory and then the selected file. The file stays on the host. Rex Remote Control must be enabled on the client, and Zed must be able to reach the same account over SSH. Zed can prompt for SSH authentication and install its own server on first use.
 - An SSH endpoint from Rex takes precedence over the Rex host label. Otherwise the label should resolve as an SSH alias on your Mac. To override either, define `rex_plugin_ssh` **above** the generated section of your Rex `init.lua` and run `rex config reload`. Keys can be Rex host labels or host IDs. Values are SSH aliases or `[user@]host[:port]`. Keep credentials in your local SSH configuration.
@@ -104,7 +104,7 @@ With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`.
 
 ### Measuring preview latency
 
-Run `python3 tests/latency.py` to measure median Tab, Esc and selection-to-first-preview times in a 120 × 32 pseudo-terminal. Pass another checkout or installed prefix as the argument to compare versions using the same sample data. The benchmark uses 4 KiB and 255 KiB Python fixtures and measures terminal output. It excludes GUI drawing and network latency.
+Run `python3 tests/latency.py --samples 20` to measure median and P95 times for Tab, Esc, first displayed lines, completed previews and revisits. A 120 × 32 pseudo-terminal waits for the file marker and the final fzf line count separately. Pass another checkout or installed prefix as the positional argument to compare versions against the same 4 KiB and 255 KiB fixtures. The measurements exclude GUI drawing and network latency.
 
 ## License
 

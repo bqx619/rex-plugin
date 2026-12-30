@@ -87,4 +87,4 @@ if ($mode eq 'left' || ($mode eq 'enter' && $expanded{$path})) {
 open my $out, '>', $state or die "Tree state: $!\n";
 print $out "$_\0" for keys %expanded;
 close $out or die "Tree state: $!\n";
-print 'reload-sync("$REX_PLUGIN_DIR/tree" list)+wait+pos(' . $pos . ')';
+print 'reload-sync(perl "$REX_PLUGIN_DIR/tree" list)+wait+pos(' . $pos . ')';

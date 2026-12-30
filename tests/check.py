@@ -60,6 +60,23 @@ def check_preview(repo):
     code = repo / "notes.txt"
     code.write_text("example\n" * 35000 + "end-of-file\n")
     assert "example" in preview(code) and "end-of-file" not in preview(code)
+    with tempfile.TemporaryDirectory(dir=repo.parent) as scratch:
+        cache_env = dict(os.environ, REX_PLUGIN_CACHE=scratch)
+        large = Path(scratch) / "sample.py"
+        for i in range(6):
+            # Keep the same name and size to catch stale cache entries after editing.
+            large.write_text(f"# Version{i}\n" + "value = 1\n" * 2000)
+            result = output(LIB / "preview", large, env=cache_env)
+            assert f"Version{i}" in result
+            assert output(LIB / "preview", large, env=cache_env) == result
+            assert len(list(Path(scratch).glob("*.ansi"))) <= 4
+        assert not (Path(scratch) / "input").exists()
+        # On hosts with the optional cache, the last four distinct previews
+        # should survive sequential browsing, independent of hash order.
+        entries = list(Path(scratch).glob("*.ansi"))
+        if entries:
+            contents = [entry.read_text() for entry in entries]
+            assert all(any(f"Version{i}" in text for text in contents) for i in range(2, 6))
     assert "unavailable" in preview(repo / "missing")
     # Test missing dependencies without using an installed formula's tool links.
     launcher = repo.parent / "files"
@@ -104,8 +121,29 @@ def check_rex(tmp, repo):
     try:
         eventually(sock.exists, "test Rex server did not start")
         plugin("setup")
+        managed = config.read_bytes()
+        # A user may add lines on either side of the original plugin section.
+        for newline in (b"\n", b"\r\n"):
+            before = b"-- user settings" + newline
+            after = b'rex.bind("alt+x", "pane.zoom")' + newline
+            config.write_bytes(before + managed.replace(b"\n", newline) + after)
+            rex("config", "reload")
+            plugin("setup")
+            assert config.read_bytes().startswith(before) and config.read_bytes().endswith(after)
+            assert ["alt+x"] in [x["keys"] for x in query("keymap", "--json")["bindings"]]
+            plugin("unset")
+            assert config.read_bytes() == before + after, "setup/unset modified unrelated lines"
+        config.write_bytes(managed)
         plugin("unset")
         assert not config.exists()
+        # Older releases inserted one LF when appending to an existing config.
+        for original in (b"", b"-- old", b"-- old\n", b"-- old\r\n"):
+            legacy = managed.replace(b"rex-plugin new >>>", b"rex-plugin append >>>")
+            config.write_bytes(original + (b"\n" if original else b"") + legacy)
+            plugin("setup")
+            plugin("unset")
+            assert config.read_bytes() == original
+            config.unlink()
         plugin("unset")
         for option, key in [("--fzf-only", "alt+f"), ("--lazygit-only", "alt+g")]:
             plugin("setup", option)
@@ -182,7 +220,8 @@ def check_rex(tmp, repo):
         eventually(lambda: "▾ inner folder/" in capture(files), "Enter did not expand folder")
         rex("send-key", "-b", files, "left")
         eventually(lambda: "▸ inner folder/" in capture(files), "folder did not collapse")
-        rex("send", "-b", files, "nested.rs")
+        rex("send", "-b", files, "nested.rsX")
+        rex("send-key", "-b", files, "backspace")
         eventually(lambda: "fn sample" in capture(files), "recursive search missed hidden subtree")
         rex("send-key", "-b", files, "ctrl+u")
         eventually(lambda: "▾ src/" in capture(files), "tree state was lost after search")
@@ -239,7 +278,11 @@ def check_rex(tmp, repo):
         eventually(lambda: first_line() == 1, "home failed")
         press("g")
         visible("Go to line")
-        rex("send", "-b", files, "77")
+        rex("send", "-b", files, "771")
+        visible("Go to line › 771")
+        press("backspace")
+        eventually(lambda: "Go to line › 77" in capture(files) and "771" not in capture(files),
+                   "Backspace did not edit the line prompt")
         press("enter")
         eventually(lambda: first_line() == 77, "line number jump failed")
         press("g")
@@ -250,6 +293,8 @@ def check_rex(tmp, repo):
         press("tab")
         visible("Search › scroll.txt")
         visible("Line-002")
+        press("backspace")
+        eventually(lambda: "scroll.tx " in capture(files), "Backspace after Tab did not edit the query")
         press("ctrl+u")
         visible("▾ src/")
         print("PASS: tree, search, wrapping, Tab, Escape, scrolling, paging and line jumps")
@@ -290,6 +335,24 @@ def check_rex(tmp, repo):
         press("esc")
         visible("Search › report.csv")
         eventually(lambda: divider() == 61, "Escape did not restore the resized layout")
+        def resize(cols):
+            rex("block", "call", "-b", files, "resize", json.dumps({"columns": cols, "rows": 30}))
+        resize(180)
+        eventually(lambda: divider() > 35, "wide finder did not use side-by-side panes")
+        press("tab")
+        visible("Esc/Tab back")
+        resize(65)
+        press("esc")
+        visible("Search › report.csv")
+        eventually(lambda: divider() == 0, "narrow finder should stack the preview below the list")
+        resize(180)
+        eventually(lambda: divider() > 35, "wider finder did not restore the side preview")
+        press("tab")
+        visible("Esc/Tab back")
+        press("esc")
+        visible("Search › report.csv")
+        resize(65)
+        eventually(lambda: divider() == 0, "resize after returning retained a fixed width")
         close(files, "esc")
         assert selected.read_bytes().split(b"\0") == [b"--", bytes(repo), bytes(next(repo.glob("*.MD"))), b""]
         # Rapid moves must not let an older, slower highlighter replace the selection.
@@ -298,13 +361,33 @@ def check_rex(tmp, repo):
                 f"# Start{stem}Selected\n" + "def fn(x): return x + 1\n" * 6000 + f"# Tail{stem}Selected\n")
         files = launch("alt+f")
         visible("Files ›")
-        rex("send", "-b", files, "large-")
+        rex("send", "-b", files, "large-a")
         visible("StartaSelected")
+        press("tab")
+        visible("Esc/Tab back")
+        press("pagedown")
+        def top_number():
+            match = re.match(r"\s*(\d+) ", capture(files).splitlines()[0])
+            return int(match.group(1)) if match else 0
+        eventually(lambda: top_number() > 1, "could not scroll during render")
+        anchor = top_number()
+        visible("/6002")
+        assert top_number() == anchor, "completing the preview reset the scroll position"
+        press("esc")
+        visible("Search › large-a")
+        press("backspace")
+        visible("Search › large- ")
+        visible("large-b.py")
+        visible(f"{anchor}/6002")
         press("down", "up", "down")
         visible("StartbSelected")
         press("tab")
         visible("Esc/Tab back")
         visible("StartbSelected")
+        press("down", "down", "down")
+        eventually(lambda: top_number() == 4, "early line scroll failed")
+        visible("/6002")
+        assert top_number() == 4, "line scroll changed when the rest of the file arrived"
         press("end")
         visible("TailbSelected")
         assert "TailaSelected" not in capture(files)
@@ -377,6 +460,14 @@ def check_rex(tmp, repo):
         peer_env = dict(env, HOME=str(remote), TMPDIR=str(remote), REX_SERVER=peer_uri,
                         XDG_CONFIG_HOME=str(remote / "config"), XDG_STATE_HOME=str(remote / "state"),
                         REX_CONFIG=str(remote / "empty.lua"))
+        # Simulate a peer with a different Perl location from Homebrew on the Mac.
+        remote_bin = remote / "target tools"
+        remote_bin.mkdir()
+        interpreter = remote_bin / "perl"
+        interpreter.write_text('#!/bin/sh\necho "$1" >> "$HOME/perl-argv"\nexec "' +
+                               shutil.which("perl") + '" "$@"\n')
+        interpreter.chmod(0o755)
+        peer_env["PATH"] = str(remote_bin) + ":" + peer_env["PATH"]
         peer = subprocess.Popen(["rex", "server", "run", "--listen", peer_uri,
                                  "--config", peer_env["REX_CONFIG"], "--state-dir", remote / "rex",
                                  "--restore=false", "--log-level", "warn"], env=peer_env)
@@ -395,6 +486,7 @@ def check_rex(tmp, repo):
         assert query("block", "inspect", pane, "--json")["block"]["host_id"] == identity
         files = launch("alt+f", workspace)
         visible("RemoteQuartz")
+        assert any(line.endswith("/tree") for line in (remote / "perl-argv").read_text().splitlines())
         press("tab")
         visible("Esc/Tab back")
         forced_close(files, remote)

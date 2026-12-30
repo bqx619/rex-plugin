@@ -38,43 +38,42 @@ if [ -n "${REX_PLUGIN_SSH:-}" ]; then
 fi
 
 state=$(mktemp -d "${TMPDIR:-/tmp}/rex-plugin.XXXXXXXX")
-export REX_PLUGIN_TREE="$state/tree"
-: > "$REX_PLUGIN_TREE"
 trap 'rm -r -- "$state"' EXIT
+export REX_PLUGIN_TREE="$state/tree" REX_PLUGIN_CACHE="$state/previews"
+: > "$REX_PLUGIN_TREE"
+mkdir "$REX_PLUGIN_CACHE"
 trap 'exit 129' HUP
 trap 'exit 143' TERM
 
 # Switch sources only at the boundary between browsing and searching.
 change='case "$FZF_PROMPT:$FZF_QUERY" in
-  "Files › :"?*) echo "change-prompt(Search › )+reload(\"\$REX_PLUGIN_DIR/tree\" search)+first" ;;
-  "Search › :") echo "change-prompt(Files › )+reload-sync(\"\$REX_PLUGIN_DIR/tree\" list)+first" ;;
+  "Files › :"?*) echo "change-prompt(Search › )+reload(perl \"\$REX_PLUGIN_DIR/tree\" search)+first" ;;
+  "Search › :") echo "change-prompt(Files › )+reload-sync(perl \"\$REX_PLUGIN_DIR/tree\" list)+first" ;;
 esac'
 
 . "$REX_PLUGIN_DIR/reader"
-first='exec "$REX_PLUGIN_DIR/preview" {s2..} first'
-settle='exec "$REX_PLUGIN_DIR/preview" {s2..} settle'
 status=0
-"$REX_PLUGIN_DIR/tree" list | fzf --read0 --delimiter='\t' --with-nth='{1}' \
+perl "$REX_PLUGIN_DIR/tree" list | fzf --read0 --delimiter='\t' --with-nth='{1}' \
   --scheme=path --layout=reverse --info=inline --prompt='Files › ' \
   --header='← → tree · Enter open · Tab expand' \
   --footer="$REX_BROWSE_HINT" --footer-border=none \
   --with-shell="$shell -c" \
-  --preview="$first" \
-  --bind="focus:bg-cancel+change-preview($first)+bg-transform:$settle" \
+  --preview='exec "$REX_PLUGIN_DIR/preview" {s2..}' \
   --preview-window='right,60%,wrap,border-left,<50(down,55%,wrap,border-top)' \
   --bind='ctrl-r:change-preview-window(default,right,75%,wrap,border-left|default,right,45%,wrap,border-left|default,down,65%,wrap,border-top|)' \
   --bind="start:unbind($REX_READ_KEYS,$REX_DIGITS)" \
+  --bind='resize:transform:if [ "$FZF_INPUT_STATE" != hidden ]; then echo "change-preview-window()"; fi' \
   --bind="tab,esc,q:transform:$switch" \
   --bind='ctrl-p:up,ctrl-n:down,up:trigger(ctrl-p,k),down:trigger(ctrl-n,j)' \
   --bind="home,end:transform:$navigate" \
   --bind='j:preview-down,k:preview-up,u:preview-half-page-up,d:preview-half-page-down' \
   --bind="b:preview-page-up,space:preview-page-down,G:change-preview-window($REX_FULL,+999999)+preview-bottom" \
   --bind="g:rebind($REX_DIGITS)+change-input-label(L)+change-footer(Go to line › )" \
-  --bind="$REX_DIGITS:transform:$digit" \
+  --bind="bspace,$REX_DIGITS:transform:$digit" \
   --bind='pgup:preview-page-up,pgdn:preview-page-down' \
   --bind="change:transform:$change" \
-  --bind='left:transform:"$REX_PLUGIN_DIR/tree" left {s2..}' \
-  --bind='right:transform:"$REX_PLUGIN_DIR/tree" right {s2..}' \
+  --bind='left:transform:exec perl "$REX_PLUGIN_DIR/tree" left {s2..}' \
+  --bind='right:transform:exec perl "$REX_PLUGIN_DIR/tree" right {s2..}' \
   --bind="enter,double-click:transform:$enter" \
   || status=$?
 case "$status" in

@@ -6,26 +6,8 @@ base=${0%/*}
 if [ -d "$base/tools" ]; then PATH=$base/tools:$PATH; fi
 file=$1
 case "$file" in /*) ;; *) file=./$file ;; esac
-# While the cursor is moving, show the first screen without waiting for bat
-# to parse a whole source file. fzf cancels pending work on the next focus.
-mode=${2:-full}
 limit=262144
-if [ "$mode" = settle ]; then
-  [ -f "$file" ] && [ -r "$file" ] || exit 0
-  case "$file" in
-    *.[mM][dD]|*.[mM][dD][xX]|*.[mM][aA][rR][kK][dD][oO][wW][nN]|*.[ctCT][sS][vV]) exit 0 ;;
-  esac
-  [ "$(wc -c < "$file")" -gt 16384 ] || exit 0
-  sleep 0.16
-  # A cancelled renderer must never block the preview queue. Only publish
-  # finished output, inside the private directory owned by this finder.
-  if [ -e "$REX_PLUGIN_TREE.part" ]; then rm "$REX_PLUGIN_TREE.part"; fi
-  "$0" "$file" > "$REX_PLUGIN_TREE.part"
-  mv "$REX_PLUGIN_TREE.part" "$REX_PLUGIN_TREE.full"
-  echo 'change-preview(exec cat "$REX_PLUGIN_TREE.full")'
-  exit 0
-fi
-
+input=$file
 if [ -d "$file" ]; then
   cd "$file"
   printf 'Folder · Enter to expand or collapse\n\n'
@@ -46,10 +28,10 @@ export BAT_CONFIG_PATH=/dev/null
 
 # Bound input even for a single huge line. Strip terminal controls before rendering.
 sample() {
-  head -c "$limit" < "$file" | LC_ALL=C tr -d '\000-\010\013\014\016-\037\177'
+  head -c "$limit" < "$input" | LC_ALL=C tr -d '\000-\010\013\014\016-\037\177'
 }
 
-text() {
+render_text() {
   if [ -n "${REX_PLUGIN_SSH:-}" ]; then
     # Older bat/batcat versions lack --sanitize. Strip controls before piping.
     if command -v bat >/dev/null 2>&1; then
@@ -58,8 +40,49 @@ text() {
       sample
     fi
   else
-    head -c "$limit" < "$file" | bat --paging=never --style=numbers --force-colorization \
+    head -c "$limit" < "$input" | bat --paging=never --style=numbers --force-colorization \
       --sanitize=always --file-name="$file"
+  fi
+}
+
+# Keep one continuous fzf preview per focus so a late frame cannot reset
+# the scroll position. Cache only complete renders of large text samples.
+text() {
+  cache=${REX_PLUGIN_CACHE:-}
+  if [ -z "$cache" ] || [ "$(wc -c < "$file")" -le 16384 ]; then
+    render_text
+    return
+  fi
+  # The same bytes with another extension can have different syntax. Use the
+  # bytes actually passed to bat, even if a file changes during rendering.
+  key=$(head -c "$limit" < "$file" | perl -MDigest::SHA=sha256_hex -e '
+    local $/;
+    my ($file, $cache) = @ARGV;
+    my $data = <STDIN> // "";
+    my $key = sha256_hex($file, "\0", $data);
+    if (-s "$cache/$key.ansi") {
+      utime undef, undef, "$cache/$key.ansi";
+    } else {
+      open my $fh, ">", "$cache/input" or die $!;
+      print $fh $data or die $!;
+      close $fh or die $!;
+    }
+    print $key;
+  ' -- "$file" "$cache" 2>/dev/null) || { render_text; return; }
+  if [ -s "$cache/$key.ansi" ]; then
+    exec cat "$cache/$key.ansi"
+  fi
+  # fzf serializes preview commands. A cancelled or failed render must not
+  # promote a partial file, even when tee successfully consumed its output.
+  input=$cache/input
+  { render_text && rm "$input"; } | tee "$cache/render.part"
+  if [ -e "$input" ] || [ ! -s "$cache/render.part" ]; then return; fi
+  mv "$cache/render.part" "$cache/$key.ansi"
+  set -- "$cache"/*.ansi
+  if [ "$#" -gt 4 ]; then
+    # POSIX test -ot can compare only whole seconds. The cache filenames
+    # contain only hex digits, so sorting them by time is unambiguous.
+    (cd "$cache" && rm "$(ls -1t ./*.ansi | tail -1)")
   fi
 }
 
@@ -86,8 +109,5 @@ case "$file" in
     sample | glow --images=false --pager=false -s dark -w "$width" - 2>/dev/null || text
     ;;
   *.[ctCT][sS][vV]) table ;;
-  *)
-    if [ "$mode" = first ]; then limit=16384; fi
-    text
-    ;;
+  *) text ;;
 esac

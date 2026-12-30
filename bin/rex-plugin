@@ -39,18 +39,25 @@ my $config = $ENV{REX_CONFIG} || ($ENV{XDG_CONFIG_HOME} || "$ENV{HOME}/.config")
 $config = abs_path($config) || die "Cannot resolve $config\n" if -l $config;
 my $original = read_file($config);
 my $body = $original // '';
-my $created = !defined $original;
 my $start = '-- >>> rex-plugin';
 my $end = '-- <<< rex-plugin <<<';
+my $newline = $body =~ /\r\n/ ? "\r\n" : "\n";
+my $mode = defined $original ? 'existing' : 'new';
+my ($before, $after) = ($body, '');
 if ($body =~ /\Q$start\E|\Q$end\E/) {
     die "Ambiguous rex-plugin markers in $config\n"
         unless (() = $body =~ /\Q$start\E/g) == 1 && (() = $body =~ /\Q$end\E/g) == 1;
-    $body =~ s/\n?^\Q$start\E (new|append) >>>\n.*?^\Q$end\E\n?//ms
+    # Replace the managed lines in place. Neither adjacent user line belongs
+    # to the plugin. Older 'append' sections added one extra LF at EOF.
+    $body =~ /^\Q$start\E (new|append|existing) >>>(\r?\n).*?^\Q$end\E(?:\r?\n|\z)/ms
         or die "Incomplete rex-plugin section in $config\n";
-    $created = $1 eq 'new';
+    ($before, $after, $mode, $newline) = (substr($body, 0, $-[0]), substr($body, $+[0]), $1, $2);
 } elsif ($command eq 'unset') {
     print "No rex-plugin section in $config\n";
     exit 0;
+} elsif (length($before) && $before !~ /\n\z/) {
+    $before .= "\n";
+    $mode = 'append';
 }
 
 my %keys;
@@ -59,11 +66,13 @@ if ($command eq 'setup') {
     $keys{'alt+f'} = 'rex_plugin_fzf' unless $only eq '--lazygit-only';
     $keys{'alt+g'} = 'rex_plugin_lazygit' unless $only eq '--fzf-only';
     my $options = $only eq '--fzf-only' ? 'lazygit=false' : $only ? 'fzf=false' : '';
-    my $mode = $created ? 'new' : 'append';
-    $body .= "\n" if length $body;
-    $body .= "$start $mode >>>\ndofile(" . encode_json(decode_utf8($module)) . ").setup{$options}\n$end\n";
-} elsif ($created && $body eq '') {
-    $body = undef;
+    my $load = "dofile(" . encode_json(decode_utf8($module)) . ").setup{$options}";
+    $body = $before . join($newline, "$start $mode >>>", $load, $end, '') . $after;
+} else {
+    # Never join two user lines when the section is no longer last.
+    $before =~ s/\n\z// if $mode eq 'append' && ($after eq '' || $before =~ /\n\n\z/);
+    $body = $before . $after;
+    $body = undef if $mode eq 'new' && $body eq '';
 }
 
 sub check_keys {
