@@ -1,6 +1,18 @@
-# In a subview, Esc still dismisses the current dialog or cancels the operation.
 quitOnTopLevelReturn: true
 disableStartupPopups: true
-# Let LazyGit read the owning terminal's background and live color reports.
 gui:
   colorScheme: auto
+  theme:
+    activeBorderColor: [blue, bold]
+    searchingActiveBorderColor: [magenta, bold]
+    optionsTextColor: [blue]
+    selectedLineFgColor: [bold]
+    unstagedChangesColor: [red]
+  lightTheme:
+    inactiveBorderColor: ['#697586']
+    selectedLineBgColor: ['#e6effc']
+    inactiveViewSelectedLineBgColor: ['#f6f8fa']
+  darkTheme:
+    inactiveBorderColor: ['#8491a3']
+    selectedLineBgColor: ['#142134']
+    inactiveViewSelectedLineBgColor: ['#161b22']

@@ -11,9 +11,15 @@ Each shortcut creates a native Rex terminal block in a floating layer of the sou
 
 ## Appearance
 
-Choose Light, Dark or Auto in Rex. The finder, directory tree, search and both preview layouts use the current terminal's foreground, background and basic ANSI palette. Switching appearance recolors the existing window, including cached code, without restarting fzf. The selected filename uses reverse video and matches are underlined.
+Choose Light, Dark or Auto in Rex. The finder and previews follow the terminal palette, including cached code in the full reader. Switching appearance keeps your query, selection, split and scroll position.
 
-The finder works with Rex's [extended theme palette](https://www.superlogical.com/rex/docs/reference/mac-settings#themes) enabled or disabled. Remote blocks also use the Rex palette. LazyGit uses its own [automatic terminal color detection](https://github.com/jesseduffield/lazygit/blob/v0.69.0/docs/Config.md#themes-for-dark-and-light-backgrounds) in the plugin window. Third-party Git tools can still supply their own colors.
+![File tree and code preview in Merino Light and Merino Dark](https://raw.githubusercontent.com/bqx619/rex-plugin/main/docs/appearance/finder.png)
+
+The colors are tuned for Merino Light and Merino Dark. Blue marks folders and the current row. The selected search result underlines matching letters. With Rex's [extended theme palette](https://www.superlogical.com/rex/docs/reference/mac-settings#themes) enabled, a soft gray band highlights the row. The finder checks this setting when it opens. Reopen it after toggling the extended palette.
+
+Code and Markdown use the same colors for keywords, functions, strings and numbers. Tables keep text neutral and distinguish numbers from booleans. LazyGit uses [terminal color detection](https://github.com/jesseduffield/lazygit/blob/v0.69.0/docs/Config.md#themes-for-dark-and-light-backgrounds) to switch between two selection tints. External diff tools keep their own colors.
+
+[Compare the finder, reader, Markdown, tables and LazyGit in both themes](https://github.com/bqx619/rex-plugin/tree/main/docs/appearance).
 
 ## Install
 
@@ -45,7 +51,7 @@ To remove the package too, run `brew uninstall rex-plugin`.
 
 ## File finder
 
-With an empty query the left pane shows the current directory, folders first. Expand only the branches you need. Typing switches to recursive file search with `fd` and fzf, including files in collapsed folders. Clear the query to restore your expanded tree. Hidden files are included. Both views skip `.git`, `node_modules`, `target` and `.venv`.
+With an empty query the left pane shows the current directory, folders first. Expand only the branches you need. Typing switches to recursive file search with `fd` and fzf, including files in collapsed folders. Clear the query to restore your expanded tree. Hidden files are included. Both views skip `.git`, `node_modules`, `target` and `.venv`. They also skip paths containing the ESC control character because fzf can strip escape sequences from a filename.
 
 | Control | Action |
 | --- | --- |
@@ -80,9 +86,11 @@ Both views wrap long lines and preview up to 256 KiB. Code and text arrive as a 
 
 | Content | Renderer |
 | --- | --- |
-| Code, configuration and plain text | `bat` with line numbers and ANSI syntax highlighting |
+| Code, configuration and plain text | `bat` with line numbers and the plugin's Merino theme |
 | Markdown, MDX | `glow` with terminal colors and image loading disabled |
 | CSV, TSV | `xan` for up to 100 rows. If columns or cells would be omitted, the preview switches to vertical records or the original text |
+
+Homebrew prepares a private bat theme cache during installation. In a checkout or on a remote host the first code preview builds a temporary cache for that block. Older bat versions can fall back to basic ANSI highlighting. Your normal bat configuration stays intact.
 
 ## Opening projects in Zed
 

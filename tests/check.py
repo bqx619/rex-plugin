@@ -28,12 +28,13 @@ def eventually(check, description):
     raise AssertionError(description)
 
 
-def check_palette(output):
+def check_palette(output, extended=False):
     # Check the emitted colors, including in cached data, independently of how
     # readable they happen to look with a particular client's extended palette.
     assert not re.search(r"(?:38|48);2;", output), "fixed RGB in finder preview"
     indices = [int(c) for c in re.findall(r"(?:38|48);5;(\d+)", output)]
-    assert all(c < 16 for c in indices), f"extended colors: {sorted(set(indices))}"
+    accents = {111, 231, 233, 236, 238, 240, 247} if extended else set()
+    assert not {c for c in indices if c >= 16 and c not in accents}, sorted(set(indices))
 
 
 def check_preview(repo):
@@ -52,6 +53,9 @@ def check_preview(repo):
         table.write_text(f"name{sep}score\n" + "".join(f"row{i}{sep}{i}\n" for i in range(125)))
         rendered = preview(table)
         assert "│" in rendered and "row1" in rendered and "row124" not in rendered
+        grid = output(LIB / "preview", table, env=dict(os.environ, REX_PLUGIN_EXTENDED="1"))
+        check_palette(grid, extended=True)
+        assert "\033[38;5;238m" in grid and re.search(r"\033\[34m +1\033", grid)
     wide = repo / "fields.csv"
     wide.write_text("first,name,product,value,more,last\n1,2,MiddleField,4,5,6\n")
     narrow = output(LIB / "preview", wide, env=dict(os.environ, FZF_PREVIEW_COLUMNS="22"))
@@ -73,6 +77,14 @@ def check_preview(repo):
     assert "example" in preview(code) and "end-of-file" not in preview(code)
     with tempfile.TemporaryDirectory(dir=repo.parent) as scratch:
         cache_env = dict(os.environ, REX_PLUGIN_CACHE=scratch)
+        # Neither view may let --ansi strip a path into another file's name.
+        state = Path(scratch) / "tree"
+        state.touch()
+        (Path(scratch) / "odd\033[31mname").touch()
+        for mode in ("list", "search"):
+            records = output("perl", LIB / "tree", mode, cwd=scratch,
+                             env=dict(os.environ, REX_PLUGIN_TREE=str(state)))
+            assert "odd" not in records and "tree" in records
         large = Path(scratch) / "sample.py"
         for i in range(6):
             # Keep the same name and size to catch stale cache entries after editing.
@@ -214,31 +226,39 @@ def check_rex(tmp, repo):
         def capture(block):
             return rex("capture", "-b", block, "--trim")
 
-        def set_theme(block, scheme):
+        def set_theme(block, scheme, extended=False):
             light = scheme == "light"
             colors = dict(scheme=scheme, foreground="#242122" if light else "#f6fffa",
                           background="#fff8f1" if light else "#141820",
                           palette=["4=#2057bb" if light else "4=#85baff"])
+            if extended:
+                colors["palette"] += (["231=#202328", "233=#ebebec"] if light else
+                                      ["231=#e7edf3", "233=#1d2025"])
             rex("block", "call", "-b", block, "set_theme", json.dumps(colors))
 
         def vt(block):
             return rex("capture", "-b", block, "--format=vt", "--trim")
 
-        def check_finder_theme(block, marker):
+        def check_finder_theme(block, marker, extended=True):
             # Change Rex's palette only, with the same process and selection.
             for scheme, blue in (("light", "20/57/bb"), ("dark", "85/ba/ff")):
-                set_theme(block, scheme)
+                set_theme(block, scheme, extended)
                 frame = query("block", "call", "-b", block, "format",
                               '{"format":"vt","extra_palette":true,"trim":true}')["content"]
                 assert f"]4;4;rgb:{blue}" in frame
                 assert marker in capture(block)
-                check_palette(frame)
-                assert "\033[7m" in frame, "selection must use terminal reverse video"
+                check_palette(frame, extended)
+                row = next(line for line in frame.splitlines() if "▌" in line)
+                assert "\033[7m" not in row.split("│")[0], "selection should not invert the terminal"
+                assert "38;5;4m" in frame, "missing Rex blue"
+                if extended:
+                    shade = "eb/eb/ec" if scheme == "light" else "1d/20/25"
+                    assert f"]4;233;rgb:{shade}" in frame and "48;5;233m" in frame
 
         def check_git_theme(block):
-            # LazyGit computes a light selection tint from OSC 11 and uses
-            # the terminal's blue on dark backgrounds. No keypress or restart.
-            for scheme, code in (("light", "48;2;"), ("dark", "48;5;4m"), ("light", "48;2;")):
+            # Both Merino selection tints must appear without restarting LazyGit.
+            for scheme in ("light", "dark", "light"):
+                code = "48;2;230;239;252m" if scheme == "light" else "48;2;20;33;52m"
                 set_theme(block, scheme)
                 eventually(lambda: code in vt(block), f"LazyGit missed the {scheme} theme change")
 
@@ -251,6 +271,7 @@ def check_rex(tmp, repo):
         rex("send", "-b", pane, "cd \"sample repo\"")
         rex("send-key", "-b", pane, "enter")
         eventually(lambda: cwd(pane) == repo, "test pane did not change directory")
+        set_theme(pane, "light", extended=True)
         files = launch("alt+f")
         eventually(lambda: "Files ›" in capture(files), "fzf did not start")
         eventually(lambda: "▸ src/" in capture(files), "missing root folder")
@@ -265,6 +286,9 @@ def check_rex(tmp, repo):
         rex("send-key", "-b", files, "backspace")
         eventually(lambda: "fn sample" in capture(files), "recursive search missed hidden subtree")
         check_finder_theme(files, "fn sample")
+        frame = vt(files)
+        assert "38;5;1mfn" in frame and "38;5;5msample" in frame, "bat theme missing"
+        assert "\033[4m\033[38;5;111m" in frame, "search match missing its underline and accent"
         rex("send-key", "-b", files, "ctrl+u")
         eventually(lambda: "▾ src/" in capture(files), "tree state was lost after search")
         rex("send", "-b", files, "long.txt")
@@ -546,7 +570,7 @@ def check_rex(tmp, repo):
         assert query("block", "inspect", pane, "--json")["block"]["host_id"] == identity
         files = launch("alt+f", workspace)
         visible("RemoteQuartz")
-        check_finder_theme(files, "RemoteQuartz")
+        check_finder_theme(files, "RemoteQuartz", extended=False)
         assert "# RemoteQuartz" not in capture(files), "remote Markdown fell back to plain text"
         assert any(line.endswith("/tree") for line in (remote / "perl-argv").read_text().splitlines())
         def early_tab(query_text):
@@ -587,8 +611,14 @@ def check_rex(tmp, repo):
         assert not (remote / "selected").exists()
         print("PASS: early Tab, changed query, no matches and Escape during the scan")
 
+        set_theme(pane, "light", extended=True)
+        (workspace / "theme.rs").write_text("fn remote_color() {}\n")
         files = launch("alt+f", workspace)
         visible("RemoteQuartz")
+        rex("send", "-b", files, "theme.rs")
+        visible("fn remote_color")
+        check_finder_theme(files, "fn remote_color")
+        assert "38;5;5mremote_color" in vt(files), "remote bat theme missing"
         press("tab")
         visible("Esc/Tab back")
         forced_close(files, remote)

@@ -12,9 +12,13 @@ my $state = $ENV{REX_PLUGIN_TREE};
 sub record {
     my ($label, $file) = @_;
     $label =~ s/[\x00-\x1f\x7f]/?/g;
+    # Only the display field gets color. Keep the returned path separate.
+    $label = "\e[34m$label\e[0m" if $label =~ m{/$};
     print "$label\t$file\0";
 }
 
+# fzf --ansi strips escape sequences even from hidden path fields. Never let
+# a filename containing ESC turn into a different preview or editor target.
 if ($mode eq 'search') {
     # Start one recursive scan on entry to search mode. fzf filters subsequent edits.
     local $/ = "\0";
@@ -22,7 +26,7 @@ if ($mode eq 'search') {
         (map { ('-E', $_) } @skip) or die "fd: $!\n";
     while (<$fd>) {
         chomp;
-        record($_, $_);
+        record($_, $_) unless /\e/;
     }
     close $fd or die "File search failed\n";
     exit;
@@ -40,7 +44,7 @@ sub walk {
     opendir my $dir, $base or return;
     my (@folders, @files);
     for my $name (readdir $dir) {
-        next if $name eq '.' || $name eq '..';
+        next if $name eq '.' || $name eq '..' || $name =~ /\e/;
         my $file = $base eq '.' ? $name : "$base/$name";
         if (-d $file) {
             push @folders, $file unless $skip{$name} || -l $file;

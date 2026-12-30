@@ -14,6 +14,7 @@ dir=$(mktemp -d "${TMPDIR:-/tmp}/rex-plugin.XXXXXXXX")
 trap 'rm -r -- "$dir"' EXIT
 trap 'exit 129' HUP
 trap 'exit 143' TERM
+if [ "$tool" = fzf ]; then mkdir "$dir/themes"; fi
 while [ "$#" -gt 0 ]; do
   printf '%s' "$2" > "$dir/$1"
   shift 2

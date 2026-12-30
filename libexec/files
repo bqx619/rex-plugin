@@ -9,9 +9,14 @@ shell=/bin/sh
 if [ -x /bin/dash ]; then shell=/bin/dash; fi
 export REX_PLUGIN_DIR="${0%/*}"
 if [ -d "$REX_PLUGIN_DIR/tools" ]; then PATH=$REX_PLUGIN_DIR/tools:$PATH; fi
-# Default foreground/background and the first 16 colors belong to Rex. Reverse
-# video keeps the selected row readable with either terminal appearance.
-colors='base16,fg+:-1:bold:reverse,bg+:-1,gutter:-1,hl:4:bold:underline,hl+:-1:reverse:underline,info:6,border:6'
+# Keep the active row distinct from the match, even in a narrow tree.
+# Rex maps its neutral ramp in opposite directions for Light and Dark.
+colors='base16,fg+:4:bold,bg+:-1,gutter:-1,hl:4:bold,hl+:5:bold:underline,pointer:4:bold,prompt:4:bold,spinner:4,info:8,header:8,border:8:dim'
+detail='footer:8,separator:8:dim,scrollbar:8'
+if [ "${REX_PLUGIN_EXTENDED:-0}" = 1 ]; then
+  colors="$colors,fg+:231:bold,bg+:233,hl+:111:bold:underline,info:247,header:247,border:236:regular"
+  detail='footer:247,separator:236,scrollbar:240'
+fi
 tools="fzf perl"
 if [ -z "${REX_PLUGIN_SSH:-}" ]; then tools="$tools glow xan bat fd zed"; fi
 for tool in $tools; do
@@ -20,6 +25,14 @@ for tool in $tools; do
     exit 1
   fi
 done
+
+state=$(mktemp -d "${TMPDIR:-/tmp}/rex-plugin.XXXXXXXX")
+trap 'rm -r -- "$state"' EXIT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
+export REX_PLUGIN_TREE="$state/tree" REX_PLUGIN_CACHE="$state/previews"
+: > "$REX_PLUGIN_TREE"
+mkdir "$REX_PLUGIN_CACHE"
 
 # A stock Linux host may only have a distribution fzf and no fd. Keep file
 # selection and Enter working without installing anything on that host.
@@ -40,14 +53,6 @@ if [ -n "${REX_PLUGIN_SSH:-}" ]; then
   fi
 fi
 
-state=$(mktemp -d "${TMPDIR:-/tmp}/rex-plugin.XXXXXXXX")
-trap 'rm -r -- "$state"' EXIT
-export REX_PLUGIN_TREE="$state/tree" REX_PLUGIN_CACHE="$state/previews"
-: > "$REX_PLUGIN_TREE"
-mkdir "$REX_PLUGIN_CACHE"
-trap 'exit 129' HUP
-trap 'exit 143' TERM
-
 # Switch sources only at the boundary between browsing and searching.
 change='case "$FZF_PROMPT:$FZF_QUERY" in
   "Files › :"?*) echo "change-prompt(Search › )+reload(perl \"\$REX_PLUGIN_DIR/tree\" search)+first" ;;
@@ -56,9 +61,10 @@ esac'
 
 . "$REX_PLUGIN_DIR/reader"
 status=0
-perl "$REX_PLUGIN_DIR/tree" list | fzf --color="$colors" --read0 --delimiter='\t' --with-nth='{1}' \
-  --scheme=path --layout=reverse --info=inline --prompt='Files › ' \
-  --header='← → tree · Enter open · Tab expand' \
+perl "$REX_PLUGIN_DIR/tree" list | fzf --color="$colors,$detail" --ansi --highlight-line \
+  --gutter=' ' --pointer='▌' --read0 --delimiter='\t' --with-nth='{1}' \
+  --scheme=path --layout=reverse --info='inline: ' --prompt='Files › ' \
+  --header='← → tree   Enter open   Tab preview' \
   --footer="$REX_BROWSE_HINT" --footer-border=none \
   --with-shell="$shell -c" \
   --preview='exec "$REX_PLUGIN_DIR/preview" {s2..}' \

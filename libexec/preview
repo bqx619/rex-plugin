@@ -31,18 +31,29 @@ sample() {
   head -c "$limit" < "$input" | LC_ALL=C tr -d '\000-\010\013\014\016-\037\177'
 }
 
+# Installed copies have a private, prebuilt bat cache. On a remote host or
+# in a checkout, compile once on first use in the block's temporary directory.
 render_text() {
-  if [ -n "${REX_PLUGIN_SSH:-}" ]; then
-    # Older bat/batcat versions lack --sanitize. Strip controls before piping.
-    if command -v bat >/dev/null 2>&1; then
-      sample | bat --theme=ansi --paging=never --style=numbers --force-colorization --file-name="$file" 2>/dev/null || sample
-    else
-      sample
+  if ! command -v bat >/dev/null 2>&1; then sample; return; fi
+  assets=$base/bat-cache
+  if [ ! -s "$assets/metadata.yaml" ] && [ -n "${REX_PLUGIN_CACHE:-}" ]; then
+    assets=$REX_PLUGIN_CACHE/bat
+    if [ ! -s "$assets/metadata.yaml" ]; then
+      bat cache --build --source "$base" --target "$assets" >/dev/null 2>&1 || :
     fi
-  else
-    head -c "$limit" < "$input" | bat --theme=ansi --paging=never --style=numbers --force-colorization \
-      --sanitize=always --file-name="$file"
   fi
+
+  set -- --paging=never --style=numbers --force-colorization --file-name="$file"
+  if [ -s "$assets/metadata.yaml" ]; then
+    if [ -n "${REX_PLUGIN_SSH:-}" ]; then
+      sample | BAT_CACHE_PATH="$assets" bat --theme=Merino --italic-text=always "$@" 2>/dev/null && return
+    else
+      head -c "$limit" < "$input" | BAT_CACHE_PATH="$assets" bat --theme=Merino \
+        --italic-text=always --sanitize=always "$@" 2>/dev/null && return
+    fi
+  fi
+  # Older bat versions and incompatible compiler caches still get terminal colors.
+  sample | bat --theme=ansi "$@" 2>/dev/null || sample
 }
 
 # Keep one continuous fzf preview per focus so a late frame cannot reset
@@ -93,7 +104,7 @@ table() {
   # rows vertically instead so fzf can wrap each complete field independently.
   rows=$(sample | xan head -d "$sep" -l 100 2>/dev/null) || { text; return; }
   grid=$(printf '%s\n' "$rows" | xan view -A --cols "$width" --color always \
-    --repeat-headers never -IM -t rounded 2>/dev/null) || { text; return; }
+    --repeat-headers never -IM -t slim 2>/dev/null) || { text; return; }
   case "$grid" in
     *…*)
       grid=$(printf '%s\n' "$rows" | xan flatten --cols "$width" --color always 2>/dev/null) \
@@ -102,13 +113,20 @@ table() {
       case "$grid" in *…*) text; return ;; esac
       ;;
   esac
-  printf '%s\n' "$grid"
+  # Both modes use the same roles: numbers in blue, booleans
+  # in violet, text in the default foreground. Keep the header bold.
+  printf '%s\n' "$grid" | perl -pe '
+    s/\e\[31m/\e[34m/g;
+    s/\e\[32m/\e[39m/g;
+    s/\e\[36m/\e[35m/g;
+    s/\e\[2m/\e[38;5;238m/g if $ENV{REX_PLUGIN_EXTENDED};
+  '
 }
 
 case "$file" in
   *.[mM][dD]|*.[mM][dD][xX]|*.[mM][aA][rR][kK][dD][oO][wW][nN])
     # Chroma requires RGB inputs for fenced code. glow.json uses exact ANSI
-    # palette entries so Glow's terminal256 formatter emits indices 1–6.
+    # palette entries so Glow's terminal256 formatter emits basic ANSI colors.
     sample | glow --images=false --pager=false -s "$base/glow.json" -w "$width" - 2>/dev/null || text
     ;;
   *.[ctCT][sS][vV]) table ;;

@@ -1,6 +1,6 @@
 # Sourced once by files. Keeping the original fzf alive also keeps its rendered
 # buffer, selection and query. Hidden input identifies the expanded reader.
-export REX_BROWSE_HINT='^R layout · ⇧↑↓ scroll · Esc close'
+export REX_BROWSE_HINT='^R layout   ⇧↑↓ scroll   Esc close'
 export REX_READ_HINT='↑↓ scroll · g line · Enter open · Esc/Tab back'
 export REX_READ_KEYS='k,j,g,G,b,space,u,d,q'
 export REX_LIST_KEYS='left,right,ctrl-r,ctrl-p,ctrl-n,ctrl-j,ctrl-k,shift-tab'

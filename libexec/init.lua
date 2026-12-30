@@ -61,13 +61,23 @@ local function remote_command(tool, cwd, target)
   -- Rex sends argv to the target host. Only the small bridge scripts travel with it.
   local command = { "/bin/sh", "-c", assert(rex.fs.read(root .. "/remote")),
                     "rex-plugin", tool, cwd, target }
-  local helpers = tool == "fzf" and { "files", "tree", "preview", "glow.json", "reader", "edit" }
+  local helpers = tool == "fzf" and { "files", "tree", "preview", "glow.json", "themes/Merino.tmTheme", "reader", "edit" }
                               or { "lazygit.yml" }
   for _, file in ipairs(helpers) do
     table.insert(command, file)
     table.insert(command, assert(rex.fs.read(root .. "/" .. file)))
   end
   return command
+end
+
+-- Probe just one cell at launch. With extended colors disabled, the xterm
+-- gray at 233 stays #121212 even in light mode. Use basic ANSI in that case.
+local function finder_palette(pane)
+  local cell = { tag = "active", x = 0, y = 0 }
+  local frame = pane:format{ format = "vt", extra_palette = true,
+                            area = { from = cell, to = cell } }
+  local shade = frame and frame.content and frame.content:match("\27%]4;233;rgb:([%x/]+)")
+  return shade and shade ~= "12/12/12" and "1" or "0"
 end
 
 local function open(ctx, name, tool, aliases)
@@ -92,6 +102,11 @@ local function open(ctx, name, tool, aliases)
     }
     options.command = tool == "fzf" and { root .. "/files" }
       or { "lazygit", "--override-config-file", root .. "/lazygit.yml" }
+  end
+
+  if tool == "fzf" then
+    options.env = options.env or {}
+    options.env.REX_PLUGIN_EXTENDED = finder_palette(pane)
   end
 
   return assert(rex.session.new_layer{
