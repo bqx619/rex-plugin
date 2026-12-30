@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -40,6 +41,17 @@ def check_preview(repo):
         table.write_text(f"name{sep}score\n" + "".join(f"row{i}{sep}{i}\n" for i in range(125)))
         rendered = preview(table)
         assert "│" in rendered and "row1" in rendered and "row124" not in rendered
+    wide = repo / "fields.csv"
+    wide.write_text("first,name,product,value,more,last\n1,2,MiddleField,4,5,6\n")
+    narrow = output(LIB / "preview", wide, env=dict(os.environ, FZF_PREVIEW_COLUMNS="22"))
+    assert "MiddleField" in narrow and "product" in narrow and "last" in narrow
+    src = repo / "src"
+    (src / "inner folder").mkdir(parents=True)
+    code = src / "inner folder" / "nested.rs"
+    code.write_text("fn sample() {}\n")
+    assert output(LIB / "preview", code) == output("limn", code)
+    assert "\x1b[38;2;" in output(LIB / "preview", code)
+    (src / "long.txt").write_text("Start" + "x" * 135 + "TailToken\n")
     bad = repo / "broken.csv"
     bad.write_text("a,b\nmissing\n")
     assert "missing" in preview(bad)
@@ -47,7 +59,10 @@ def check_preview(repo):
     code.write_text("example\n" * 35000 + "end-of-file\n")
     assert "example" in preview(code) and "end-of-file" not in preview(code)
     assert "unavailable" in preview(repo / "missing")
-    missing = subprocess.run([LIB / "files"], env={"PATH": "/nonexistent"},
+    # Test missing dependencies without using an installed formula's tool links.
+    launcher = repo.parent / "files"
+    shutil.copy(LIB / "files", launcher)
+    missing = subprocess.run([launcher], env={"PATH": "/nonexistent"},
                              capture_output=True, text=True, timeout=3)
     assert missing.returncode and "Missing fzf" in missing.stderr
     print("PASS: Markdown, CSV/TSV, text, limits, malformed and missing files, missing dependency")
@@ -153,6 +168,32 @@ def check_rex(tmp, repo):
         eventually(lambda: cwd(pane) == repo, "test pane did not change directory")
         files = launch("alt+f")
         eventually(lambda: "Files ›" in capture(files), "fzf did not start")
+        eventually(lambda: "▸ src/" in capture(files), "missing root folder")
+        rex("send-key", "-b", files, "right")
+        eventually(lambda: "▸ inner folder/" in capture(files), "folder did not expand")
+        rex("send-key", "-b", files, "down", "enter")
+        eventually(lambda: "▾ inner folder/" in capture(files), "Enter did not expand folder")
+        rex("send-key", "-b", files, "left")
+        eventually(lambda: "▸ inner folder/" in capture(files), "folder did not collapse")
+        rex("send", "-b", files, "nested.rs")
+        eventually(lambda: "fn sample" in capture(files), "recursive search missed hidden subtree")
+        rex("send-key", "-b", files, "ctrl+u")
+        eventually(lambda: "▾ src/" in capture(files), "tree state was lost after search")
+        rex("send", "-b", files, "long.txt")
+        eventually(lambda: "TailToken" in capture(files), "long line was clipped")
+        rex("send-key", "-b", files, "ctrl+r")
+        eventually(lambda: "│" in capture(files).splitlines()[0] and "TailToken" in capture(files),
+                   "side-by-side layout or wrapping failed")
+        rex("send-key", "-b", files, "ctrl+o")
+        eventually(lambda: "Search ›" not in capture(files) and "Start" in capture(files),
+                   "wide pager did not open")
+        rex("send-key", "-b", files, "right", "right")
+        eventually(lambda: "TailToken" in capture(files), "pager could not scroll horizontally")
+        rex("send-key", "-b", files, "q")
+        eventually(lambda: "Search ›" in capture(files), "pager did not return")
+        rex("send-key", "-b", files, "ctrl+u")
+        eventually(lambda: "▾ src/" in capture(files), "missing tree after pager")
+        print("PASS: folder navigation, recursive search, wrap, split change and horizontal scroll")
         rex("send", "-b", files, "touch")
         eventually(lambda: "SparklingQuartz" in capture(files), "no Markdown preview")
         close(files, "enter")
@@ -162,6 +203,17 @@ def check_rex(tmp, repo):
 
         files = launch("alt+f")
         eventually(lambda: "Files ›" in capture(files), "fzf did not reopen")
+        # Simulate an SGR mouse drag in a 120-column terminal. With a 60%
+        # preview the vertical divider starts at column 49 (one-based).
+        rex("block", "call", "-b", files, "resize", '{"columns":120,"rows":30}')
+
+        def divider():
+            return capture(files).splitlines()[0].find("│") + 1
+
+        eventually(lambda: divider() == 49, "default preview width")
+        for event in ("0;49;9M", "32;61;9M", "0;61;9m"):
+            rex("block", "call", "-b", files, "write", json.dumps({"data": "\x1b[<" + event}))
+        eventually(lambda: divider() == 61, "preview divider did not move")
         rex("send", "-b", files, "report.csv")
         eventually(lambda: "row1" in capture(files), "no CSV preview")
         rex("send-key", "-b", files, "tab")

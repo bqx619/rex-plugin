@@ -4,7 +4,7 @@ Open a file finder or LazyGit in a floating [Rex](https://www.superlogical.com/r
 
 | Shortcut on Mac | Action | Controls |
 | --- | --- | --- |
-| **⌥ F** | Find files with fzf and a live preview | Type to filter, Tab to toggle the preview, Enter to edit, Esc to cancel |
+| **⌥ F** | Browse a directory tree with live previews | Type to search recursively, Enter to open, Esc to cancel |
 | **⌥ G** | Open LazyGit in the current project | Use LazyGit normally, then press q to quit |
 
 Each terminal block opens centered over its source window. When the program exits, the floating block closes. Both actions are also available under **Rex Plugin** in the command palette.
@@ -15,12 +15,12 @@ Use a local Rex terminal with the `rex` CLI on your PATH. Tested on macOS with R
 
 ```sh
 brew tap bqx619/tap
-brew trust --formula bqx619/tap/rex-plugin
+brew trust --formula bqx619/tap/limn bqx619/tap/rex-plugin
 brew install bqx619/tap/rex-plugin
 rex-plugin setup
 ```
 
-On older Homebrew versions without `brew trust`, skip that line. Homebrew installs fzf, LazyGit, Glow, xan and bat.
+On older Homebrew versions without `brew trust`, skip that line. Homebrew installs fzf, fd, LazyGit, Limn, Glow, xan and bat. The tap packages the [official Limn CLI](https://github.com/ekesti/limn/releases) separately.
 
 ### Configure or remove
 
@@ -36,15 +36,30 @@ rex-plugin unset
 
 To remove the package too, run `brew uninstall rex-plugin`.
 
-## File previews
+## File finder
+
+With an empty query the left pane shows the current directory, folders first. Expand only the branches you need. Typing switches to recursive file search with `fd` and fzf, including files in collapsed folders. Clear the query to restore your expanded tree. Hidden files are included. Both views skip `.git`, `node_modules`, `target` and `.venv`.
+
+| Control | Action |
+| --- | --- |
+| ↑ / ↓ | Select a file or folder |
+| → / ← | Expand a folder or collapse it or its parent. While searching, move the text cursor |
+| Enter or double-click | Toggle the selected folder or edit the file |
+| Tab | Hide or show the preview |
+| Drag the divider | Resize the list and preview within the floating block |
+| Ctrl + R | Cycle through 75% right, 45% right, 65% below and the default 60% right. The default moves below in narrow terminals |
+| Shift + ↑ / ↓ or Page Up / Down | Scroll the preview |
+| Ctrl + O | Open the source in a full-width pager. Scroll sideways with ← / → and press q to return |
+| Esc | Close the finder |
+
+Preview lines wrap by default. Renderers receive a sample of up to 256 KiB. Ctrl + O shows that sample without soft wrapping. Open the file in your editor to read beyond the sample.
 
 | Content | Renderer |
 | --- | --- |
+| Code and configuration | `limn` with ANSI colors and its default Tokyo Night theme |
 | Markdown, MDX | `glow` with image loading disabled |
-| CSV, TSV | `xan view` with aligned columns, up to 100 rows |
-| Source code, JSON, configuration and plain text | `bat` with syntax highlighting |
-
-The finder includes hidden files and skips `.git`, `node_modules`, `target` and `.venv`. It reads at most 256 KiB per preview and falls back to bat if a renderer fails. In narrow panes the preview moves below the results.
+| CSV, TSV | `xan` for up to 100 rows. If columns or cells would be omitted, the preview switches to vertical records or the original text |
+| Plain text, raw pager and renderer fallback | `bat` |
 
 Enter passes the original file to `VISUAL` or `EDITOR` when set in the Rex process environment. Otherwise it uses the default macOS text editor (`open -t`) or `vi` on other systems. A terminal editor stays in the floating block until it exits.
 

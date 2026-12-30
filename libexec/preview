@@ -1,8 +1,18 @@
 #!/bin/sh
 set -eu
 
+# Prefer the formula's tool links over shell version-manager shims.
+base=${0%/*}
+if [ -d "$base/tools" ]; then PATH=$base/tools:$PATH; fi
 file=$1
 case "$file" in /*) ;; *) file=./$file ;; esac
+if [ -d "$file" ]; then
+  cd "$file"
+  printf 'Folder · Enter to expand or collapse\n\n'
+  fd -HI --max-depth 1 --color never --strip-cwd-prefix \
+    -E .git -E node_modules -E target -E .venv | head -100 | LC_ALL=C tr -d '\000-\011\013-\037\177'
+  exit
+fi
 if [ ! -f "$file" ] || [ ! -r "$file" ]; then
   echo 'File unavailable'
   exit 0
@@ -24,14 +34,48 @@ text() {
     --sanitize=always --file-name="$file"
 }
 
-case "$file" in
-  *.[mM][dD]|*.[mM][dD][xX]|*.[mM][aA][rR][kK][dD][oO][wW][nN])
-    sample | glow --images=false --pager=false -s dark -w "$width" - 2>/dev/null || text
-    ;;
-  *.[ctCT][sS][vV])
-    case "$file" in *.[tT][sS][vV]) sep=$(printf '\t') ;; *) sep=, ;; esac
-    sample | xan view -d "$sep" -l 100 --cols "$width" --color always \
-      --repeat-headers never -IM -t rounded 2>/dev/null || text
-    ;;
-  *) text ;;
-esac
+code() {
+  # Pass an extension hint because the bounded stream has no filename.
+  case "${file##*/}" in
+    Dockerfile*) lang=docker ;;
+    Makefile*) lang=make ;;
+    .env*) lang=dotenv ;;
+    *.*) lang=${file##*.} ;;
+    *) lang='' ;;
+  esac
+  sample | limn -lang="$lang" 2>/dev/null || text
+}
+
+table() {
+  case "$file" in *.[tT][sS][vV]) sep=$(printf '\t') ;; *) sep=, ;; esac
+  # xan view hides columns and shortens cells when space runs out. Render those
+  # rows vertically instead so fzf can wrap each complete field independently.
+  rows=$(sample | xan head -d "$sep" -l 100 2>/dev/null) || { text; return; }
+  grid=$(printf '%s\n' "$rows" | xan view -A --cols "$width" --color always \
+    --repeat-headers never -IM -t rounded 2>/dev/null) || { text; return; }
+  case "$grid" in
+    *…*)
+      grid=$(printf '%s\n' "$rows" | xan flatten --cols "$width" --color always 2>/dev/null) \
+        || { text; return; }
+      # Very long field names can be shortened even in the vertical layout.
+      case "$grid" in *…*) text; return ;; esac
+      ;;
+  esac
+  printf '%s\n' "$grid"
+}
+
+if [ "${2:-}" = wide ]; then
+  # Original source in the pager keeps long URLs and table fields intact.
+  text
+elif ! head -c 8192 < "$file" | LC_ALL=C grep -Iq .; then
+  text
+else
+  case "$file" in
+    *.[mM][dD]|*.[mM][dD][xX]|*.[mM][aA][rR][kK][dD][oO][wW][nN])
+      sample | glow --images=false --pager=false -s dark -w "$width" - 2>/dev/null || text
+      ;;
+    *.[ctCT][sS][vV]) table ;;
+    *.[tT][xX][tT]) text ;;
+    *) code ;;
+  esac
+fi

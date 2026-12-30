@@ -1,0 +1,94 @@
+#!/usr/bin/env perl
+# fzf sees one display field. The rest of each NUL-delimited record is the real path.
+use strict;
+use warnings;
+use File::Basename qw(dirname basename);
+
+my ($mode, $path) = @ARGV;
+my @skip = qw(.git node_modules target .venv);
+my %skip = map { $_ => 1 } @skip;
+my $state = $ENV{REX_PLUGIN_TREE};
+
+sub record {
+    my ($label, $file) = @_;
+    $label =~ s/[\x00-\x1f\x7f]/?/g;
+    print "$label\t$file\0";
+}
+
+if ($mode eq 'search') {
+    # Start one recursive scan on entry to search mode. fzf filters subsequent edits.
+    local $/ = "\0";
+    open my $fd, '-|', 'fd', '-0', '-HI', '-t', 'f', '--strip-cwd-prefix',
+        (map { ('-E', $_) } @skip) or die "fd: $!\n";
+    while (<$fd>) {
+        chomp;
+        record($_, $_);
+    }
+    close $fd or die "File search failed\n";
+    exit;
+}
+
+my %expanded;
+{
+    local $/ = "\0";
+    open my $fh, '<', $state or die "Tree state: $!\n";
+    while (<$fh>) { chomp; $expanded{$_} = 1 }
+}
+
+sub walk {
+    my ($base, $indent, $visit) = @_;
+    opendir my $dir, $base or return;
+    my (@folders, @files);
+    for my $name (readdir $dir) {
+        next if $name eq '.' || $name eq '..';
+        my $file = $base eq '.' ? $name : "$base/$name";
+        if (-d $file) {
+            push @folders, $file unless $skip{$name} || -l $file;
+        } elsif (-f $file) {
+            push @files, $file;
+        }
+    }
+    closedir $dir;
+    for my $folder (sort { lc($a) cmp lc($b) || $a cmp $b } @folders) {
+        my $arrow = $expanded{$folder} ? '▾ ' : '▸ ';
+        $visit->($indent . $arrow . basename($folder) . '/', $folder);
+        walk($folder, "$indent  ", $visit) if $expanded{$folder};
+    }
+    for my $file (sort { lc($a) cmp lc($b) || $a cmp $b } @files) {
+        $visit->($indent . '  ' . basename($file), $file);
+    }
+}
+
+if ($mode eq 'list') {
+    walk('.', '', \&record);
+    exit;
+}
+
+# Only emit fixed fzf actions and a numeric position. Never interpolate a filename.
+if ($mode eq 'enter' && defined $path && -f $path) {
+    print 'become("$REX_PLUGIN_DIR/edit" {s2..})';
+    exit;
+}
+if (length($ENV{FZF_QUERY} // '')) {
+    print 'backward-char' if $mode eq 'left';
+    print 'forward-char' if $mode eq 'right';
+    exit;
+}
+exit unless defined $path && length $path;
+my $pos = int($ENV{FZF_POS} || 1);
+if ($mode eq 'left' && !$expanded{$path}) {
+    $path = dirname($path);
+    exit if $path eq '.';
+    my $row = 0;
+    walk('.', '', sub { ++$row; $pos = $row if $_[1] eq $path });
+}
+exit unless -d $path && !-l $path;
+if ($mode eq 'left' || ($mode eq 'enter' && $expanded{$path})) {
+    delete $expanded{$path};
+} else {
+    $expanded{$path} = 1;
+}
+open my $out, '>', $state or die "Tree state: $!\n";
+print $out "$_\0" for keys %expanded;
+close $out or die "Tree state: $!\n";
+print 'reload-sync("$REX_PLUGIN_DIR/tree" list)+wait+pos(' . $pos . ')';

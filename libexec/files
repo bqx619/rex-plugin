@@ -4,22 +4,39 @@ set -eu
 # Keep fzf's input and key bindings independent of the user's shell integration.
 unset FZF_DEFAULT_COMMAND FZF_DEFAULT_OPTS FZF_DEFAULT_OPTS_FILE
 export REX_PLUGIN_DIR="${0%/*}"
-for tool in fzf glow xan bat; do
+if [ -d "$REX_PLUGIN_DIR/tools" ]; then PATH=$REX_PLUGIN_DIR/tools:$PATH; fi
+for tool in fzf glow xan bat fd; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "Missing $tool. Check the rex-plugin Homebrew dependencies." >&2
     exit 1
   fi
 done
 
+REX_PLUGIN_TREE=$(mktemp "${TMPDIR:-/tmp}/rex-plugin-tree.XXXXXXXX")
+export REX_PLUGIN_TREE
+trap 'rm -- "$REX_PLUGIN_TREE"' EXIT
+
+# Switch sources only at the boundary between browsing and searching.
+change='case "$FZF_PROMPT:$FZF_QUERY" in
+  "Files › :"?*) echo "change-prompt(Search › )+reload(\"\$REX_PLUGIN_DIR/tree\" search)+first" ;;
+  "Search › :") echo "change-prompt(Files › )+reload-sync(\"\$REX_PLUGIN_DIR/tree\" list)+first" ;;
+esac'
+
 status=0
-fzf --walker=file,hidden --walker-skip=.git,node_modules,target,.venv \
+"$REX_PLUGIN_DIR/tree" list | fzf --read0 --delimiter='\t' --with-nth='{1}' \
   --scheme=path --layout=reverse --info=inline --prompt='Files › ' \
-  --header='Enter edit  ·  Tab preview  ·  Esc close' \
+  --header='← → tree · Enter open · Tab preview' \
+  --footer='^R layout · ^O read · Esc close' \
   --with-shell='/bin/sh -c' \
-  --preview='"$REX_PLUGIN_DIR/preview" {}' \
-  --preview-window='right,60%,border-left,<90(down,55%,border-top)' \
-  --bind='tab:toggle-preview' \
-  --bind='enter:become("$REX_PLUGIN_DIR/edit" {})' \
+  --preview='"$REX_PLUGIN_DIR/preview" {s2..}' \
+  --preview-window='right,60%,wrap,border-left,<50(down,55%,wrap,border-top)' \
+  --bind='ctrl-r:change-preview-window(default,right,75%,wrap,border-left|default,right,45%,wrap,border-left|default,down,65%,wrap,border-top|)' \
+  --bind='ctrl-o:execute("$REX_PLUGIN_DIR/preview" {s2..} wide | LESSSECURE=1 less -RS)' \
+  --bind='pgup:preview-page-up,pgdn:preview-page-down,tab:toggle-preview' \
+  --bind="change:transform:$change" \
+  --bind='left:transform:"$REX_PLUGIN_DIR/tree" left {s2..}' \
+  --bind='right:transform:"$REX_PLUGIN_DIR/tree" right {s2..}' \
+  --bind='enter,double-click:transform:"$REX_PLUGIN_DIR/tree" enter {s2..}' \
   || status=$?
 case "$status" in
   0|1|130) exit 0 ;;
