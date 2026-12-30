@@ -61,7 +61,7 @@ local function remote_command(tool, cwd, target)
   -- Rex sends argv to the target host. Only the small bridge scripts travel with it.
   local command = { "/bin/sh", "-c", assert(rex.fs.read(root .. "/remote")),
                     "rex-plugin", tool, cwd, target }
-  local helpers = tool == "fzf" and { "files", "tree", "preview", "reader", "edit" }
+  local helpers = tool == "fzf" and { "files", "tree", "preview", "glow.json", "reader", "edit" }
                               or { "lazygit.yml" }
   for _, file in ipairs(helpers) do
     table.insert(command, file)

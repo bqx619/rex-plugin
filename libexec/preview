@@ -35,18 +35,19 @@ render_text() {
   if [ -n "${REX_PLUGIN_SSH:-}" ]; then
     # Older bat/batcat versions lack --sanitize. Strip controls before piping.
     if command -v bat >/dev/null 2>&1; then
-      sample | bat --paging=never --style=numbers --force-colorization --file-name="$file" 2>/dev/null || sample
+      sample | bat --theme=ansi --paging=never --style=numbers --force-colorization --file-name="$file" 2>/dev/null || sample
     else
       sample
     fi
   else
-    head -c "$limit" < "$input" | bat --paging=never --style=numbers --force-colorization \
+    head -c "$limit" < "$input" | bat --theme=ansi --paging=never --style=numbers --force-colorization \
       --sanitize=always --file-name="$file"
   fi
 }
 
 # Keep one continuous fzf preview per focus so a late frame cannot reset
-# the scroll position. Cache only complete renders of large text samples.
+# the scroll position. Cache palette references, never resolved RGB values,
+# so the same bytes work with every Rex theme.
 text() {
   cache=${REX_PLUGIN_CACHE:-}
   if [ -z "$cache" ] || [ "$(wc -c < "$file")" -le 16384 ]; then
@@ -106,7 +107,9 @@ table() {
 
 case "$file" in
   *.[mM][dD]|*.[mM][dD][xX]|*.[mM][aA][rR][kK][dD][oO][wW][nN])
-    sample | glow --images=false --pager=false -s dark -w "$width" - 2>/dev/null || text
+    # Chroma requires RGB inputs for fenced code. glow.json uses exact ANSI
+    # palette entries so Glow's terminal256 formatter emits indices 1–6.
+    sample | glow --images=false --pager=false -s "$base/glow.json" -w "$width" - 2>/dev/null || text
     ;;
   *.[ctCT][sS][vV]) table ;;
   *) text ;;

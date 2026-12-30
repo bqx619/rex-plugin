@@ -28,14 +28,24 @@ def eventually(check, description):
     raise AssertionError(description)
 
 
+def check_palette(output):
+    # Check the emitted colors, including in cached data, independently of how
+    # readable they happen to look with a particular client's extended palette.
+    assert not re.search(r"(?:38|48);2;", output), "fixed RGB in finder preview"
+    indices = [int(c) for c in re.findall(r"(?:38|48);5;(\d+)", output)]
+    assert all(c < 16 for c in indices), f"extended colors: {sorted(set(indices))}"
+
+
 def check_preview(repo):
     def preview(path):
         raw = output(LIB / "preview", path)
+        check_palette(raw)
         return re.sub(r"\033\[[0-9;]*m", "", raw)
 
     markdown = repo / "A's $(touch BAD) 文档.MD"
-    markdown.write_text("# SparklingQuartz\n")
+    markdown.write_text("# SparklingQuartz\n\nText and `inline`\n\n```rust\nfn prism() {}\n```\n")
     assert "SparklingQuartz" in preview(markdown)
+    assert "fn prism" in preview(markdown)
     assert "# SparklingQuartz" not in preview(markdown)
     for suffix, sep in [("csv", ","), ("TSV", "\t")]:
         table = repo / f"-report.{suffix}"
@@ -45,6 +55,7 @@ def check_preview(repo):
     wide = repo / "fields.csv"
     wide.write_text("first,name,product,value,more,last\n1,2,MiddleField,4,5,6\n")
     narrow = output(LIB / "preview", wide, env=dict(os.environ, FZF_PREVIEW_COLUMNS="22"))
+    check_palette(narrow)
     assert "MiddleField" in narrow and "product" in narrow and "last" in narrow
     src = repo / "src"
     (src / "inner folder").mkdir(parents=True)
@@ -67,6 +78,7 @@ def check_preview(repo):
             # Keep the same name and size to catch stale cache entries after editing.
             large.write_text(f"# Version{i}\n" + "value = 1\n" * 2000)
             result = output(LIB / "preview", large, env=cache_env)
+            check_palette(result)
             assert f"Version{i}" in result
             assert output(LIB / "preview", large, env=cache_env) == result
             assert len(list(Path(scratch).glob("*.ansi"))) <= 4
@@ -100,7 +112,7 @@ def check_rex(tmp, repo):
     env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", TMPDIR=str(tmp),
                VISUAL="false", EDITOR="false", HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / "config"),
                XDG_STATE_HOME=str(tmp / "state"))
-    for key in ("REX_BLOCK", "REX_SERVER", "REX_CLIENT", "REX_CONFIG"):
+    for key in ("REX_BLOCK", "REX_SERVER", "REX_CLIENT", "REX_CONFIG", "NO_COLOR"):
         env.pop(key, None)
 
     env.update(REX_SERVER=endpoint, REX_CONFIG=str(config))
@@ -202,6 +214,34 @@ def check_rex(tmp, repo):
         def capture(block):
             return rex("capture", "-b", block, "--trim")
 
+        def set_theme(block, scheme):
+            light = scheme == "light"
+            colors = dict(scheme=scheme, foreground="#242122" if light else "#f6fffa",
+                          background="#fff8f1" if light else "#141820",
+                          palette=["4=#2057bb" if light else "4=#85baff"])
+            rex("block", "call", "-b", block, "set_theme", json.dumps(colors))
+
+        def vt(block):
+            return rex("capture", "-b", block, "--format=vt", "--trim")
+
+        def check_finder_theme(block, marker):
+            # Change Rex's palette only, with the same process and selection.
+            for scheme, blue in (("light", "20/57/bb"), ("dark", "85/ba/ff")):
+                set_theme(block, scheme)
+                frame = query("block", "call", "-b", block, "format",
+                              '{"format":"vt","extra_palette":true,"trim":true}')["content"]
+                assert f"]4;4;rgb:{blue}" in frame
+                assert marker in capture(block)
+                check_palette(frame)
+                assert "\033[7m" in frame, "selection must use terminal reverse video"
+
+        def check_git_theme(block):
+            # LazyGit computes a light selection tint from OSC 11 and uses
+            # the terminal's blue on dark backgrounds. No keypress or restart.
+            for scheme, code in (("light", "48;2;"), ("dark", "48;5;4m"), ("light", "48;2;")):
+                set_theme(block, scheme)
+                eventually(lambda: code in vt(block), f"LazyGit missed the {scheme} theme change")
+
         def close(block, key):
             rex("send-key", "-b", block, key)
             eventually(lambda: len(window()["layers"]) == 1, "popup did not close")
@@ -214,6 +254,7 @@ def check_rex(tmp, repo):
         files = launch("alt+f")
         eventually(lambda: "Files ›" in capture(files), "fzf did not start")
         eventually(lambda: "▸ src/" in capture(files), "missing root folder")
+        check_finder_theme(files, "▸ src/")
         rex("send-key", "-b", files, "right")
         eventually(lambda: "▸ inner folder/" in capture(files), "folder did not expand")
         rex("send-key", "-b", files, "down", "enter")
@@ -223,6 +264,7 @@ def check_rex(tmp, repo):
         rex("send", "-b", files, "nested.rsX")
         rex("send-key", "-b", files, "backspace")
         eventually(lambda: "fn sample" in capture(files), "recursive search missed hidden subtree")
+        check_finder_theme(files, "fn sample")
         rex("send-key", "-b", files, "ctrl+u")
         eventually(lambda: "▾ src/" in capture(files), "tree state was lost after search")
         rex("send", "-b", files, "long.txt")
@@ -303,6 +345,8 @@ def check_rex(tmp, repo):
         press("tab")
         visible("Esc/Tab back")
         visible("SparklingQuartz")
+        check_finder_theme(files, "SparklingQuartz")
+        assert "38;5;4m" in vt(files), "heading must reference the terminal palette"
         press("esc")
         visible("Search › touch")
         press("tab")
@@ -331,6 +375,7 @@ def check_rex(tmp, repo):
         press("tab")
         visible("Esc/Tab back")
         visible("row1")
+        check_finder_theme(files, "row1")
         assert "Search ›" not in capture(files)
         press("esc")
         visible("Search › report.csv")
@@ -373,6 +418,8 @@ def check_rex(tmp, repo):
         anchor = top_number()
         visible("/6002")
         assert top_number() == anchor, "completing the preview reset the scroll position"
+        check_finder_theme(files, "/6002")
+        assert top_number() == anchor, "theme change reset the reading position"
         press("esc")
         visible("Search › large-a")
         press("backspace")
@@ -411,6 +458,8 @@ def check_rex(tmp, repo):
 
         git = launch("alt+g")
         eventually(lambda: "sample repo" in capture(git), "wrong LazyGit repository")
+        check_git_theme(git)
+        print("PASS: live Rex theme changes in finder, previews and LazyGit")
         close(git, "esc")
         print("PASS: local Zed project/file arguments, focus and LazyGit Escape")
 
@@ -497,6 +546,8 @@ def check_rex(tmp, repo):
         assert query("block", "inspect", pane, "--json")["block"]["host_id"] == identity
         files = launch("alt+f", workspace)
         visible("RemoteQuartz")
+        check_finder_theme(files, "RemoteQuartz")
+        assert "# RemoteQuartz" not in capture(files), "remote Markdown fell back to plain text"
         assert any(line.endswith("/tree") for line in (remote / "perl-argv").read_text().splitlines())
         def early_tab(query_text):
             gate.touch()
@@ -543,6 +594,7 @@ def check_rex(tmp, repo):
         forced_close(files, remote)
         git = launch("alt+g", workspace)
         eventually(lambda: "remote work" in capture(git), "remote LazyGit failed")
+        check_git_theme(git)
         close(git, "esc")
         git = launch("alt+g", workspace)
         eventually(lambda: "remote work" in capture(git), "remote LazyGit failed to reopen")

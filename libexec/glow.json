@@ -1,0 +1,37 @@
+{
+  "document": {"block_prefix": "\n", "block_suffix": "\n", "margin": 1},
+  "block_quote": {"indent": 1, "indent_token": "│ ", "color": "6"},
+  "list": {"level_indent": 2},
+  "heading": {"bold": true, "block_suffix": "\n", "color": "4"},
+  "h1": {"underline": true},
+  "h2": {"prefix": "## "},
+  "h3": {"prefix": "### "},
+  "h4": {"prefix": "#### "},
+  "h5": {"prefix": "##### "},
+  "h6": {"prefix": "###### "},
+  "strong": {"bold": true},
+  "emph": {"italic": true},
+  "strikethrough": {"crossed_out": true},
+  "hr": {"format": "\n────────────\n", "color": "6"},
+  "item": {"block_prefix": "• "},
+  "enumeration": {"block_prefix": ". "},
+  "task": {"ticked": "[✓] ", "unticked": "[ ] "},
+  "link": {"color": "4", "underline": true},
+  "link_text": {"color": "4", "underline": true},
+  "image": {"color": "6", "underline": true},
+  "image_text": {"format": "Image: {{.text}} "},
+  "code": {"color": "5"},
+  "code_block": {
+    "margin": 1,
+    "chroma": {
+      "comment": {"color": "#008000", "italic": true},
+      "keyword": {"color": "#800080", "bold": true},
+      "name_function": {"color": "#000080"},
+      "name_class": {"color": "#008080"},
+      "literal_string": {"color": "#008000"},
+      "literal_number": {"color": "#808000"},
+      "generic_inserted": {"color": "#008000"},
+      "generic_deleted": {"color": "#800000"}
+    }
+  }
+}

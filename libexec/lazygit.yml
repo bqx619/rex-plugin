@@ -1,3 +1,6 @@
 # In a subview, Esc still dismisses the current dialog or cancels the operation.
 quitOnTopLevelReturn: true
 disableStartupPopups: true
+# Let LazyGit read the owning terminal's background and live color reports.
+gui:
+  colorScheme: auto

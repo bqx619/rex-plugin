@@ -9,6 +9,9 @@ shell=/bin/sh
 if [ -x /bin/dash ]; then shell=/bin/dash; fi
 export REX_PLUGIN_DIR="${0%/*}"
 if [ -d "$REX_PLUGIN_DIR/tools" ]; then PATH=$REX_PLUGIN_DIR/tools:$PATH; fi
+# Default foreground/background and the first 16 colors belong to Rex. Reverse
+# video keeps the selected row readable with either terminal appearance.
+colors='base16,fg+:-1:bold:reverse,bg+:-1,gutter:-1,hl:4:bold:underline,hl+:-1:reverse:underline,info:6,border:6'
 tools="fzf perl"
 if [ -z "${REX_PLUGIN_SSH:-}" ]; then tools="$tools glow xan bat fd zed"; fi
 for tool in $tools; do
@@ -29,7 +32,7 @@ if [ -n "${REX_PLUGIN_SSH:-}" ]; then
   if [ "${minor:-0}" -lt 77 ] || ! command -v fd >/dev/null 2>&1; then
     export SHELL=/bin/sh
     find . \( -name .git -o -name node_modules -o -name target -o -name .venv \) -prune \
-      -o -type f -print0 | fzf --read0 --layout=reverse --prompt='Files › ' \
+      -o -type f -print0 | fzf --color="$colors" --read0 --layout=reverse --prompt='Files › ' \
       --header='Enter open in Zed · Esc close' \
       --preview='"$REX_PLUGIN_DIR/preview" {}' --preview-window=right,60%,wrap \
       --bind='enter:execute("$REX_PLUGIN_DIR/edit" {})+abort' || [ "$?" -eq 130 ]
@@ -53,7 +56,7 @@ esac'
 
 . "$REX_PLUGIN_DIR/reader"
 status=0
-perl "$REX_PLUGIN_DIR/tree" list | fzf --read0 --delimiter='\t' --with-nth='{1}' \
+perl "$REX_PLUGIN_DIR/tree" list | fzf --color="$colors" --read0 --delimiter='\t' --with-nth='{1}' \
   --scheme=path --layout=reverse --info=inline --prompt='Files › ' \
   --header='← → tree · Enter open · Tab expand' \
   --footer="$REX_BROWSE_HINT" --footer-border=none \

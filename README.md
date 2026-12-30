@@ -9,6 +9,12 @@ Open a file finder or LazyGit in a floating [Rex](https://www.superlogical.com/r
 
 Each shortcut creates a native Rex terminal block in a floating layer of the source window. Tab expands the preview inside the same block. When the program exits, the block closes. LazyGit receives its own configuration overlay, leaving your normal LazyGit settings intact. Both actions are also available under **Rex Plugin** in the command palette.
 
+## Appearance
+
+Choose Light, Dark or Auto in Rex. The finder, directory tree, search and both preview layouts use the current terminal's foreground, background and basic ANSI palette. Switching appearance recolors the existing window, including cached code, without restarting fzf. The selected filename uses reverse video and matches are underlined.
+
+The finder works with Rex's [extended theme palette](https://www.superlogical.com/rex/docs/reference/mac-settings#themes) enabled or disabled. Remote blocks also use the Rex palette. LazyGit uses its own [automatic terminal color detection](https://github.com/jesseduffield/lazygit/blob/v0.69.0/docs/Config.md#themes-for-dark-and-light-backgrounds) in the plugin window. Third-party Git tools can still supply their own colors.
+
 ## Install
 
 Install on the Mac running Rex. The `rex` and `zed` commands must be on your PATH. Tested on macOS with Rex Server `1.1.0-preview.4`, fzf `0.77.0` and Homebrew 7. If your existing Zed installation already provides the CLI, skip the cask install.
@@ -74,8 +80,8 @@ Both views wrap long lines and preview up to 256 KiB. Code and text arrive as a 
 
 | Content | Renderer |
 | --- | --- |
-| Code, configuration and plain text | `bat` with line numbers and syntax highlighting |
-| Markdown, MDX | `glow` with image loading disabled |
+| Code, configuration and plain text | `bat` with line numbers and ANSI syntax highlighting |
+| Markdown, MDX | `glow` with terminal colors and image loading disabled |
 | CSV, TSV | `xan` for up to 100 rows. If columns or cells would be omitted, the preview switches to vertical records or the original text |
 
 ## Opening projects in Zed
