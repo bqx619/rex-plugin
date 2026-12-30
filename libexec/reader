@@ -1,24 +1,70 @@
-#!/bin/sh
-set -eu
+# Sourced once by files. Keeping the original fzf alive also keeps its rendered
+# buffer, selection and query. Hidden input identifies the expanded reader.
+export REX_BROWSE_HINT='^R layout · ⇧↑↓ scroll · Esc close'
+export REX_READ_HINT='↑↓ scroll · g line · Enter open · Esc/Tab back'
+export REX_READ_KEYS='k,j,g,G,b,space,u,d,q'
+export REX_LIST_KEYS='left,right,ctrl-r,ctrl-p,ctrl-n,ctrl-j,ctrl-k,shift-tab'
+export REX_DIGITS='0,1,2,3,4,5,6,7,8,9,bspace'
+export REX_FULL='default,up,99%,border-none,wrap'
 
-# Suspend the finder with execute(). Its selection, query, tree and split stay intact.
-export REX_PLUGIN_FILE="$1"
-jump='case "$FZF_QUERY" in
-  ""|0|*[!0-9]*|???????*) echo clear-query+hide-input ;;
-  *) echo "clear-query+hide-input+change-preview-window(+$FZF_QUERY)" ;;
+# Borderless labels are private fzf state. Saving the actual size preserves a
+# mouse-dragged split. fzf accepts these content dimensions directly.
+# Width-dependent renderers reflow in the background while the previous
+# frame stays visible. Code can be rewrapped directly from the same buffer.
+switch='
+case "${FZF_CURRENT_ITEM:-}" in
+  *.[mM][dD]|*.[mM][dD][xX]|*.[mM][aA][rR][kK][dD][oO][wW][nN]|*.[ctCT][sS][vV]) redraw="+refresh-preview" ;;
+  *) redraw="" ;;
+esac
+if [ "$FZF_INPUT_STATE" = hidden ]; then
+  if [ "$FZF_KEY" = esc ] && [ -n "$FZF_INPUT_LABEL" ]; then
+    echo "unbind($REX_DIGITS)+change-input-label()+change-footer($REX_READ_HINT)"
+  else
+    echo "unbind($REX_DIGITS,$REX_READ_KEYS)+rebind($REX_LIST_KEYS)+change-input-label()+show-input+show-header+change-footer($REX_BROWSE_HINT)+change-preview-window(default,$FZF_LIST_LABEL,wrap)$redraw"
+  fi
+elif [ "$FZF_KEY" = esc ]; then
+  echo abort
+elif [ "$FZF_MATCH_COUNT" -gt 0 ]; then
+  if [ "$FZF_PREVIEW_LEFT" -gt 0 ]; then
+    split="right,$FZF_PREVIEW_COLUMNS,border-left"
+  else
+    split="down,$FZF_PREVIEW_LINES,border-top"
+  fi
+  echo "change-list-label($split)+hide-input+hide-header+change-footer($REX_READ_HINT)+change-preview-window($REX_FULL)+preview-top+unbind($REX_LIST_KEYS)+rebind($REX_READ_KEYS)$redraw"
+fi'
+
+# Read only digits while jumping. Never replace the search text with a number.
+digit='
+line=${FZF_INPUT_LABEL#L}
+case "$FZF_KEY" in
+  [0-9]) [ "${#line}" -ge 6 ] || line=$line$FZF_KEY ;;
+  *) line=${line%?} ;;
+esac
+echo "change-input-label(L$line)+change-footer(Go to line › $line)"'
+
+# Both views open the selected row. fzf substitutes the quoted path only
+# when executing the action, never as part of a generated action string.
+export REX_OPEN='become("$REX_PLUGIN_DIR/edit" {s2..})'
+enter='
+if [ -n "$FZF_INPUT_LABEL" ]; then
+  line=${FZF_INPUT_LABEL#L}
+  case "$line" in
+    ""|0|*[!0-9]*) jump="" ;;
+    *) jump="+change-preview-window($REX_FULL,+$line)" ;;
+  esac
+  echo "unbind($REX_DIGITS)+change-input-label()+change-footer($REX_READ_HINT)$jump"
+elif [ -f {s2..} ]; then
+  echo "$REX_OPEN"
+elif [ "$FZF_INPUT_STATE" = hidden ]; then
+  echo "trigger(tab)"
+else
+  exec "$REX_PLUGIN_DIR/tree" enter {s2..}
+fi'
+
+navigate='
+case "$FZF_INPUT_STATE:$FZF_KEY" in
+  hidden:home) echo "change-preview-window($REX_FULL,+1)+preview-top" ;;
+  hidden:end) echo "trigger(G)" ;;
+  *:home) echo beginning-of-line ;;
+  *:end) echo end-of-line ;;
 esac'
-
-# fzf reserves at least one result row. Use that row as the help bar.
-exec fzf --layout=reverse --disabled --no-input --no-info --no-separator --pointer='' \
-    --with-shell='/bin/sh -c' --prompt='Go to line › ' \
-    --preview='"$REX_PLUGIN_DIR/preview" "$REX_PLUGIN_FILE"' \
-    --preview-window='up,99%,border-none,wrap' \
-    --bind='tab,q:abort' \
-    --bind='esc:transform:if [ "$FZF_INPUT_STATE" = hidden ]; then echo abort; else echo clear-query+hide-input; fi' \
-    --bind='up,k:preview-up,down,j:preview-down' \
-    --bind='pgup,b:preview-page-up,pgdn,space:preview-page-down' \
-    --bind='u:preview-half-page-up,d:preview-half-page-down' \
-    --bind='home:preview-top,end,G:preview-bottom' \
-    --bind='g:show-input' --bind="enter:transform:$jump" <<'HELP'
-↑↓ scroll · PgUp/PgDn · u/d half page · g line · Esc/Tab back
-HELP

@@ -65,10 +65,6 @@ if ($mode eq 'list') {
 }
 
 # Only emit fixed fzf actions and a numeric position. Never interpolate a filename.
-if ($mode eq 'enter' && defined $path && -f $path) {
-    print 'become("$REX_PLUGIN_DIR/edit" {s2..})';
-    exit;
-}
 if (length($ENV{FZF_QUERY} // '')) {
     print 'backward-char' if $mode eq 'left';
     print 'forward-char' if $mode eq 'right';

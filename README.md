@@ -55,10 +55,11 @@ With an empty query the left pane shows the current directory, folders first. Ex
 
 ### Full preview
 
-Press **Tab** on a file or folder. The finder stays open underneath. **Esc**, **Tab** or **q** returns to the same query, selection, expanded folders and split size.
+Press **Tab** on a file or folder. The same fzf process expands the current preview without switching terminal screens. **Esc**, **Tab** or **q** returns to the same query, selection, expanded folders and split size.
 
 | Control | Action |
 | --- | --- |
+| Enter | Open the selected file and its project in Zed. On a folder, return to the tree |
 | ↑ / ↓ or k / j | Scroll one line |
 | Page Up / Page Down or b / Space | Scroll one page |
 | u / d | Scroll half a page up or down |
@@ -67,7 +68,7 @@ Press **Tab** on a file or folder. The finder stays open underneath. **Esc**, **
 
 [The fzf manual](https://github.com/junegunn/fzf/blob/v0.77.0/man/man1/fzf.1) lists Shift + ↑ and Shift + ↓ as the default preview scroll keys. Rex Plugin binds the paging and navigation actions and adds the line prompt.
 
-Both views wrap long lines and preview up to 256 KiB. For code and plain text, the displayed line numbers correspond to the source. Markdown and tables use rendered lines. Open the original in your editor to read past the preview limit.
+Both views wrap long lines and preview up to 256 KiB. Large code and text previews show the first 16 KiB immediately. After the cursor stays on one file for 160 ms, a background render fills in the remaining sample. Moving to another file cancels that work. Preview data lives in a private temporary directory that the finder removes when it exits. For code and plain text, the displayed line numbers correspond to the source. Markdown and tables use rendered lines. Open the original in your editor to read past the preview limit.
 
 | Content | Renderer |
 | --- | --- |
@@ -100,6 +101,10 @@ rex_plugin_ssh = {
 The Lua module queries the source terminal block and creates a floating terminal through `session.new_layer`. Small scripts connect fzf to the renderers and editor. The repository uses [these development guidelines](AGENTS.md) in Chinese.
 
 With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`. The tests start two isolated Rex servers, inspect block placement and process cleanup, and capture Zed arguments and remote URLs without opening a desktop app or contacting your hosts. To test a Homebrew installation instead, set `REX_PLUGIN_PREFIX` to the output of `brew --prefix rex-plugin`.
+
+### Measuring preview latency
+
+Run `python3 tests/latency.py` to measure median Tab, Esc and selection-to-first-preview times in a 120 × 32 pseudo-terminal. Pass another checkout or installed prefix as the argument to compare versions using the same sample data. The benchmark uses 4 KiB and 255 KiB Python fixtures and measures terminal output. It excludes GUI drawing and network latency.
 
 ## License
 

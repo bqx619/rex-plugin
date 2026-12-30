@@ -260,6 +260,9 @@ def check_rex(tmp, repo):
         visible("SparklingQuartz")
         press("esc")
         visible("Search › touch")
+        press("tab")
+        visible("Esc/Tab back")
+        visible("SparklingQuartz")
         close(files, "enter")
         selected = tmp / "selected"
         assert selected.read_bytes().split(b"\0") == [b"--", bytes(repo), bytes(next(repo.glob("*.MD"))), b""]
@@ -289,6 +292,40 @@ def check_rex(tmp, repo):
         eventually(lambda: divider() == 61, "Escape did not restore the resized layout")
         close(files, "esc")
         assert selected.read_bytes().split(b"\0") == [b"--", bytes(repo), bytes(next(repo.glob("*.MD"))), b""]
+        # Rapid moves must not let an older, slower highlighter replace the selection.
+        for stem in ("a", "b"):
+            (repo / f"large-{stem}.py").write_text(
+                f"# Start{stem}Selected\n" + "def fn(x): return x + 1\n" * 6000 + f"# Tail{stem}Selected\n")
+        files = launch("alt+f")
+        visible("Files ›")
+        rex("send", "-b", files, "large-")
+        visible("StartaSelected")
+        press("down", "up", "down")
+        visible("StartbSelected")
+        press("tab")
+        visible("Esc/Tab back")
+        visible("StartbSelected")
+        press("end")
+        visible("TailbSelected")
+        assert "TailaSelected" not in capture(files)
+        press("g")
+        visible("Go to line")
+        rex("send", "-b", files, "1500")
+        press("enter")
+        eventually(lambda: "1500 " in capture(files).splitlines()[0], "jump in full preview failed")
+        assert window()["focused_block_id"] == files
+        assert not selected.read_bytes().endswith(b"large-b.py\0")
+        close(files, "enter")
+        assert selected.read_bytes().split(b"\0") == [b"--", bytes(repo), bytes(repo / "large-b.py"), b""]
+        eventually(lambda: not list(tmp.glob("rex-plugin*")), "preview data survived opening Zed")
+        files = launch("alt+f")
+        visible("Files ›")
+        rex("send", "-b", files, "nested.rs")
+        visible("fn sample")
+        close(files, "enter")
+        assert selected.read_bytes().split(b"\0")[2] == bytes(repo / "src" / "inner folder" / "nested.rs")
+        print("PASS: rapid selection, completed large preview, jump and Enter from both layouts")
+
         git = launch("alt+g")
         eventually(lambda: "sample repo" in capture(git), "wrong LazyGit repository")
         close(git, "esc")
@@ -309,6 +346,11 @@ def check_rex(tmp, repo):
                 if children <= tracked:
                     break
                 tracked.update(children)
+            if "Esc/Tab back" in capture(block):
+                names = output("ps", "-axo", "pid=,comm=").splitlines()
+                instances = [line for line in names if int(line.split()[0]) in tracked
+                             and Path(line.split(maxsplit=1)[1]).name == "fzf"]
+                assert len(instances) == 1, instances
             rex("block", "close", block)
             eventually(lambda: not any(p in tracked or group == pid for p, _, group in processes()),
                        "child process survived closing its block")
@@ -321,7 +363,7 @@ def check_rex(tmp, repo):
         press("tab")
         visible("Esc/Tab back")
         forced_close(files, tmp)
-        print("PASS: forced close of nested fzf, child processes and temporary files")
+        print("PASS: forced close of single-process fzf, child processes and temporary files")
 
         # Use two real host IDs. Never call a user's remote server or their Zed.
         remote = tmp / "peer"
