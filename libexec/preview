@@ -30,20 +30,8 @@ sample() {
 }
 
 text() {
-  head -c 262144 < "$file" | bat --paging=never --style=numbers --color=always \
+  head -c 262144 < "$file" | bat --paging=never --style=numbers --force-colorization \
     --sanitize=always --file-name="$file"
-}
-
-code() {
-  # Pass an extension hint because the bounded stream has no filename.
-  case "${file##*/}" in
-    Dockerfile*) lang=docker ;;
-    Makefile*) lang=make ;;
-    .env*) lang=dotenv ;;
-    *.*) lang=${file##*.} ;;
-    *) lang='' ;;
-  esac
-  sample | limn -lang="$lang" 2>/dev/null || text
 }
 
 table() {
@@ -64,18 +52,10 @@ table() {
   printf '%s\n' "$grid"
 }
 
-if [ "${2:-}" = wide ]; then
-  # Original source in the pager keeps long URLs and table fields intact.
-  text
-elif ! head -c 8192 < "$file" | LC_ALL=C grep -Iq .; then
-  text
-else
-  case "$file" in
-    *.[mM][dD]|*.[mM][dD][xX]|*.[mM][aA][rR][kK][dD][oO][wW][nN])
-      sample | glow --images=false --pager=false -s dark -w "$width" - 2>/dev/null || text
-      ;;
-    *.[ctCT][sS][vV]) table ;;
-    *.[tT][xX][tT]) text ;;
-    *) code ;;
-  esac
-fi
+case "$file" in
+  *.[mM][dD]|*.[mM][dD][xX]|*.[mM][aA][rR][kK][dD][oO][wW][nN])
+    sample | glow --images=false --pager=false -s dark -w "$width" - 2>/dev/null || text
+    ;;
+  *.[ctCT][sS][vV]) table ;;
+  *) text ;;
+esac

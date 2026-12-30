@@ -25,14 +25,14 @@ esac'
 status=0
 "$REX_PLUGIN_DIR/tree" list | fzf --read0 --delimiter='\t' --with-nth='{1}' \
   --scheme=path --layout=reverse --info=inline --prompt='Files › ' \
-  --header='← → tree · Enter open · Tab preview' \
-  --footer='^R layout · ^O read · Esc close' \
+  --header='← → tree · Enter open · Tab expand' \
+  --footer='^R layout · ⇧↑↓ scroll · Esc close' \
   --with-shell='/bin/sh -c' \
   --preview='"$REX_PLUGIN_DIR/preview" {s2..}' \
   --preview-window='right,60%,wrap,border-left,<50(down,55%,wrap,border-top)' \
   --bind='ctrl-r:change-preview-window(default,right,75%,wrap,border-left|default,right,45%,wrap,border-left|default,down,65%,wrap,border-top|)' \
-  --bind='ctrl-o:execute("$REX_PLUGIN_DIR/preview" {s2..} wide | LESSSECURE=1 less -RS)' \
-  --bind='pgup:preview-page-up,pgdn:preview-page-down,tab:toggle-preview' \
+  --bind='tab:execute("$REX_PLUGIN_DIR/reader" {s2..})' \
+  --bind='pgup:preview-page-up,pgdn:preview-page-down' \
   --bind="change:transform:$change" \
   --bind='left:transform:"$REX_PLUGIN_DIR/tree" left {s2..}' \
   --bind='right:transform:"$REX_PLUGIN_DIR/tree" right {s2..}' \

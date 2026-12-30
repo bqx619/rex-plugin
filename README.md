@@ -4,23 +4,23 @@ Open a file finder or LazyGit in a floating [Rex](https://www.superlogical.com/r
 
 | Shortcut on Mac | Action | Controls |
 | --- | --- | --- |
-| **⌥ F** | Browse a directory tree with live previews | Type to search recursively, Enter to open, Esc to cancel |
+| **⌥ F** | Browse a directory tree with live previews | Type to search, Tab for a full preview, Enter to open, Esc to cancel |
 | **⌥ G** | Open LazyGit in the current project | Use LazyGit normally, then press q to quit |
 
 Each terminal block opens centered over its source window. When the program exits, the floating block closes. Both actions are also available under **Rex Plugin** in the command palette.
 
 ## Install
 
-Use a local Rex terminal with the `rex` CLI on your PATH. Tested on macOS with Rex Server `1.1.0-preview.4` and Homebrew 7. The plugin declines remote panes so a remote path cannot open an unrelated local directory.
+Use a local Rex terminal with the `rex` CLI on your PATH. Tested on macOS with Rex Server `1.1.0-preview.4`, fzf `0.77.0` and Homebrew 7. The plugin declines remote panes so a remote path cannot open an unrelated local directory.
 
 ```sh
 brew tap bqx619/tap
-brew trust --formula bqx619/tap/limn bqx619/tap/rex-plugin
+brew trust --formula bqx619/tap/rex-plugin
 brew install bqx619/tap/rex-plugin
 rex-plugin setup
 ```
 
-On older Homebrew versions without `brew trust`, skip that line. Homebrew installs fzf, fd, LazyGit, Limn, Glow, xan and bat. The tap packages the [official Limn CLI](https://github.com/ekesti/limn/releases) separately.
+On older Homebrew versions without `brew trust`, skip that line. Homebrew installs fzf, fd, LazyGit, Glow, xan and bat.
 
 ### Configure or remove
 
@@ -45,21 +45,34 @@ With an empty query the left pane shows the current directory, folders first. Ex
 | ↑ / ↓ | Select a file or folder |
 | → / ← | Expand a folder or collapse it or its parent. While searching, move the text cursor |
 | Enter or double-click | Toggle the selected folder or edit the file |
-| Tab | Hide or show the preview |
+| Tab | Fill the floating block with the selected preview |
 | Drag the divider | Resize the list and preview within the floating block |
 | Ctrl + R | Cycle through 75% right, 45% right, 65% below and the default 60% right. The default moves below in narrow terminals |
-| Shift + ↑ / ↓ or Page Up / Down | Scroll the preview |
-| Ctrl + O | Open the source in a full-width pager. Scroll sideways with ← / → and press q to return |
+| Shift + ↑ / ↓ | Scroll the preview one line without moving the selection |
+| Page Up / Page Down | Scroll the preview by one page |
 | Esc | Close the finder |
 
-Preview lines wrap by default. Renderers receive a sample of up to 256 KiB. Ctrl + O shows that sample without soft wrapping. Open the file in your editor to read beyond the sample.
+### Full preview
+
+Press **Tab** on a file or folder. The finder stays open underneath. **Esc**, **Tab** or **q** returns to the same query, selection, expanded folders and split size.
+
+| Control | Action |
+| --- | --- |
+| ↑ / ↓ or k / j | Scroll one line |
+| Page Up / Page Down or b / Space | Scroll one page |
+| u / d | Scroll half a page up or down |
+| Home / End | Jump to the top or bottom |
+| g, then a line number and Enter | Go to a line in the rendered preview. Esc cancels the line prompt |
+
+[The fzf manual](https://github.com/junegunn/fzf/blob/v0.77.0/man/man1/fzf.1) lists Shift + ↑ and Shift + ↓ as the default preview scroll keys. Rex Plugin binds the paging and navigation actions and adds the line prompt.
+
+Both views wrap long lines and preview up to 256 KiB. For code and plain text, the displayed line numbers correspond to the source. Markdown and tables use rendered lines. Open the original in your editor to read past the preview limit.
 
 | Content | Renderer |
 | --- | --- |
-| Code and configuration | `limn` with ANSI colors and its default Tokyo Night theme |
+| Code, configuration and plain text | `bat` with line numbers and syntax highlighting |
 | Markdown, MDX | `glow` with image loading disabled |
 | CSV, TSV | `xan` for up to 100 rows. If columns or cells would be omitted, the preview switches to vertical records or the original text |
-| Plain text, raw pager and renderer fallback | `bat` |
 
 Enter passes the original file to `VISUAL` or `EDITOR` when set in the Rex process environment. Otherwise it uses the default macOS text editor (`open -t`) or `vi` on other systems. A terminal editor stays in the floating block until it exits.
 

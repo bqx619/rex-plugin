@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+# Suspend the finder with execute(). Its selection, query, tree and split stay intact.
+export REX_PLUGIN_FILE="$1"
+jump='case "$FZF_QUERY" in
+  ""|0|*[!0-9]*|???????*) echo clear-query+hide-input ;;
+  *) echo "clear-query+hide-input+change-preview-window(+$FZF_QUERY)" ;;
+esac'
+
+# fzf reserves at least one result row. Use that row as the help bar.
+printf '%s\n' '↑↓ scroll · PgUp/PgDn · u/d half page · g line · Esc/Tab back' |
+  fzf --layout=reverse --disabled --no-input --no-info --no-separator --pointer='' \
+    --with-shell='/bin/sh -c' --prompt='Go to line › ' \
+    --preview='"$REX_PLUGIN_DIR/preview" "$REX_PLUGIN_FILE"' \
+    --preview-window='up,99%,border-none,wrap' \
+    --bind='tab,q:abort' \
+    --bind='esc:transform:if [ "$FZF_INPUT_STATE" = hidden ]; then echo abort; else echo clear-query+hide-input; fi' \
+    --bind='up,k:preview-up,down,j:preview-down' \
+    --bind='pgup,b:preview-page-up,pgdn,space:preview-page-down' \
+    --bind='u:preview-half-page-up,d:preview-half-page-down' \
+    --bind='home:preview-top,end,G:preview-bottom' \
+    --bind='g:show-input' --bind="enter:transform:$jump" \
+    || [ "$?" -eq 130 ]
