@@ -521,6 +521,59 @@ def check_rex(tmp, repo):
         forced_close(files, tmp)
         print("PASS: forced close of single-process fzf, child processes and temporary files")
 
+        # Switch Homebrew's opt link underneath the running server. Record
+        # actual Lua loads separately from each invocation of the shortcut.
+        prefix = tmp / "brew prefix"
+        opt = prefix / "opt/rex-plugin"
+        opt.parent.mkdir(parents=True)
+        cli = prefix / "bin/rex-plugin"
+        cli.parent.mkdir()
+        loads = prefix / "loads"
+
+        def upgrade(version):
+            package = prefix / "Cellar/rex-plugin" / version
+            shutil.copytree(ROOT / "bin", package / "bin")
+            shutil.copytree(LIB, package / "libexec", symlinks=True)
+            lua = package / "libexec/launch.lua"
+            lua.write_text(f'local log = assert(io.open("{loads}", "a"))\n'
+                           f'log:write("{version} ")\nlog:close()\n' + lua.read_text())
+            for path, target in [(opt, package), (cli, package / "bin/rex-plugin")]:
+                link = prefix / "new"
+                link.symlink_to(target)
+                link.replace(path)
+
+        upgrade("1")
+        output(opt / "bin/rex-plugin", "setup", "--fzf-only", env=env)
+        saved = config.read_bytes()
+        assert bytes(opt / "libexec/init.lua") in saved
+        # A pre-0.8 callback launches files directly without REX_PLUGIN_LIVE.
+        generation = query("keymap", "--json")["config"]["generation"]
+        legacy = query("new", "Legacy", "-c", str(repo), "--json", "--", str(opt / "libexec/files"))
+        old = legacy["initial_windows"][0]["block_ids"][0]
+        eventually(lambda: "Files ›" in capture(old), "legacy finder did not open")
+        assert query("keymap", "--json")["config"]["generation"] == generation + 1
+        assert config.read_bytes() == saved
+        rex("kill", legacy["session_id"])
+
+        for option, key, text, version in [("--fzf-only", "alt+f", "Files ›", "2"),
+                                           ("--lazygit-only", "alt+g", "sample repo", "3")]:
+            plugin("setup", option)
+            saved = config.read_bytes()
+            assert bytes(opt / "libexec/init.lua") in saved
+            previous = query("keymap", "--json")
+            assert [b["keys"] for b in previous["bindings"]] == [[key]]
+            loads.write_text("")
+            upgrade(version)
+            for _ in range(2):
+                block = launch(key)
+                eventually(lambda: text in capture(block), "failed to open after upgrade")
+                close(block, "esc")
+            assert loads.read_text().split() == [version], "must load once per upgrade"
+            assert config.read_bytes() == saved and query("keymap", "--json") == previous
+        plugin("setup")
+        installed = config.read_text()
+        print("PASS: live Homebrew upgrades, single-tool choices and unchanged Rex configuration")
+
         # Use two real host IDs. Never call a user's remote server or their Zed.
         remote = tmp / "peer"
         remote.mkdir()
@@ -568,8 +621,12 @@ def check_rex(tmp, repo):
         sid = session["session_id"]
         pane = session["initial_windows"][0]["block_ids"][0]
         assert query("block", "inspect", pane, "--json")["block"]["host_id"] == identity
+        previous = query("keymap", "--json")
+        loads.write_text("")
+        upgrade("4")
         files = launch("alt+f", workspace)
         visible("RemoteQuartz")
+        assert loads.read_text().split() == ["4"]
         check_finder_theme(files, "RemoteQuartz", extended=False)
         assert "# RemoteQuartz" not in capture(files), "remote Markdown fell back to plain text"
         assert any(line.endswith("/tree") for line in (remote / "perl-argv").read_text().splitlines())
@@ -629,6 +686,7 @@ def check_rex(tmp, repo):
         git = launch("alt+g", workspace)
         eventually(lambda: "remote work" in capture(git), "remote LazyGit failed to reopen")
         forced_close(git, remote)
+        assert loads.read_text().split() == ["4"] and query("keymap", "--json") == previous
 
         # Stand in for the Rex App's URL handler. Verify both paths, in order.
         relay = remote / "bin"

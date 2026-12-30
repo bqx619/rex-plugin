@@ -9,6 +9,16 @@ shell=/bin/sh
 if [ -x /bin/dash ]; then shell=/bin/dash; fi
 export REX_PLUGIN_DIR="${0%/*}"
 if [ -d "$REX_PLUGIN_DIR/tools" ]; then PATH=$REX_PLUGIN_DIR/tools:$PATH; fi
+# A running pre-0.8 action cannot discover the new Lua loader. Migrate once
+# from its local Homebrew finder. Never reload a remote host or start Rex.
+case "$REX_PLUGIN_DIR" in
+  */opt/rex-plugin/libexec)
+    if [ -n "${REX_BLOCK:-}" ] && [ -z "${REX_PLUGIN_LIVE:-}${REX_PLUGIN_SSH:-}" ]; then
+      rex --autostart=false --timeout 2s config reload >/dev/null || :
+    fi
+    ;;
+esac
+
 # Keep the active row distinct from the match, even in a narrow tree.
 # Rex maps its neutral ramp in opposite directions for Light and Dark.
 colors='base16,fg+:4:bold,bg+:-1,gutter:-1,hl:4:bold,hl+:5:bold:underline,pointer:4:bold,prompt:4:bold,spinner:4,info:8,header:8,border:8:dim'

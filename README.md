@@ -35,9 +35,17 @@ rex-plugin setup
 
 On older Homebrew versions without `brew trust`, skip that line. The formula checks for the Zed CLI and installs fzf, fd, LazyGit, Glow, xan and bat.
 
+### Upgrade
+
+Once the shortcuts are configured, run `brew upgrade` as usual, or `brew upgrade bqx619/tap/rex-plugin` to upgrade just this formula. Open a new finder or LazyGit block to use the update. You can close and reopen an existing popup whenever you are ready.
+
+The shortcuts check Homebrew's `opt` link on launch and load the new Lua code once when the target changes. This works for local and remote panes, preserves single-tool selections and SSH aliases, and needs no background process. Leave `setup` for initial configuration or changing which tools are enabled.
+
+**Moving from rex-plugin v0.7.0 or earlier** — If Rex still has the old plugin loaded, the first local finder launch asks Rex to reload its configuration once. If you only use LazyGit or remote panes, automatic updates activate the next time the server reads its configuration. To activate them immediately in that case, run `rex config reload` on the configuration host. The plugin never edits the configuration during an upgrade.
+
 ### Configure or remove
 
-`rex-plugin setup` adds a marked section to your Rex `init.lua`, checks the file, reloads Rex and verifies the bindings. Run it again after upgrades. To activate only one tool, use `rex-plugin setup --fzf-only` or `rex-plugin setup --lazygit-only`. A plain `setup` enables both again.
+`rex-plugin setup` adds a marked section to your Rex `init.lua`, checks the file, reloads Rex and verifies the bindings. To activate only one tool, use `rex-plugin setup --fzf-only` or `rex-plugin setup --lazygit-only`. A plain `setup` enables both again.
 
 The defaults avoid the [Rex for Mac shortcuts](https://www.superlogical.com/rex/docs/reference/mac-actions). Setup checks the server keymap and block shortcuts for conflicts and restores the previous file if activation fails. Shortcuts recorded in an individual client can override the server configuration. See [Rex shortcut resolution](https://www.superlogical.com/rex/docs/customize/keyboard-shortcuts) if a client behaves differently.
 
@@ -114,7 +122,7 @@ rex_plugin_ssh = {
 
 ## Development
 
-The Lua module queries the source terminal block and creates a floating terminal through `session.new_layer`. Small scripts connect fzf to the renderers and editor. The repository uses [these development guidelines](AGENTS.md) in Chinese.
+`libexec/init.lua` registers the shortcuts and caches the launcher by installation directory. Keep its call to `launch.lua` compatible across releases. The launcher queries the source terminal block and creates a floating terminal through `session.new_layer`. Small scripts connect fzf to the renderers and editor. Run `rex config reload` after editing Lua in place in a checkout. The repository uses [these development guidelines](AGENTS.md) in Chinese.
 
 With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`. The tests start two isolated Rex servers, inspect block placement and process cleanup, and capture Zed arguments and remote URLs without opening a desktop app or contacting your hosts. To test a Homebrew installation instead, set `REX_PLUGIN_PREFIX` to the output of `brew --prefix rex-plugin`.
 
