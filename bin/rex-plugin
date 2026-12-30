@@ -1,0 +1,136 @@
+#!/usr/bin/env perl
+# Manage one marked section of Rex's init.lua. No plugin files are copied into it.
+use strict;
+use warnings;
+use Cwd qw(abs_path);
+use File::Basename qw(dirname);
+use File::Path qw(make_path);
+use File::Temp qw(tempfile);
+use FindBin qw($Bin $RealBin);
+use JSON::PP qw(decode_json encode_json);
+use Encode qw(decode_utf8);
+
+my $usage = "Usage: rex-plugin setup [--fzf-only | --lazygit-only]\n       rex-plugin unset\n";
+my $command = shift // '';
+if ($command eq '--help' || $command eq 'help') { print $usage; exit 0 }
+my $only = shift // '';
+die $usage if @ARGV || !($command eq 'setup' && $only =~ /^(?:--(?:fzf|lazygit)-only)?$/
+                          || $command eq 'unset' && !$only);
+
+sub rex_json {
+    open my $pipe, '-|', 'rex', @_, '--json' or die "Cannot start Rex: $!\n";
+    my $json = do { local $/; <$pipe> };
+    close $pipe or die "rex @_ failed\n";
+    return decode_json($json);
+}
+
+sub read_file {
+    my ($path) = @_;
+    return undef unless -e $path;
+    open my $fh, '<', $path or die "Cannot read $path: $!\n";
+    local $/;
+    return <$fh> // '';
+}
+
+# Use the stable Homebrew opt link across upgrades, or the adjacent source checkout.
+my $module = dirname($Bin) . '/opt/rex-plugin/libexec/init.lua';
+$module = dirname($RealBin) . '/libexec/init.lua' unless -f $module;
+my $config = $ENV{REX_CONFIG} || ($ENV{XDG_CONFIG_HOME} || "$ENV{HOME}/.config") . '/rex/init.lua';
+$config = abs_path($config) || die "Cannot resolve $config\n" if -l $config;
+my $original = read_file($config);
+my $body = $original // '';
+my $created = !defined $original;
+my $start = '-- >>> rex-plugin';
+my $end = '-- <<< rex-plugin <<<';
+if ($body =~ /\Q$start\E|\Q$end\E/) {
+    die "Ambiguous rex-plugin markers in $config\n"
+        unless (() = $body =~ /\Q$start\E/g) == 1 && (() = $body =~ /\Q$end\E/g) == 1;
+    $body =~ s/\n?^\Q$start\E (new|append) >>>\n.*?^\Q$end\E\n?//ms
+        or die "Incomplete rex-plugin section in $config\n";
+    $created = $1 eq 'new';
+} elsif ($command eq 'unset') {
+    print "No rex-plugin section in $config\n";
+    exit 0;
+}
+
+my %keys;
+if ($command eq 'setup') {
+    die "Missing $module\n" unless -f $module;
+    $keys{'alt+f'} = 'rex_plugin_fzf' unless $only eq '--lazygit-only';
+    $keys{'alt+g'} = 'rex_plugin_lazygit' unless $only eq '--fzf-only';
+    my $options = $only eq '--fzf-only' ? 'lazygit=false' : $only ? 'fzf=false' : '';
+    my $mode = $created ? 'new' : 'append';
+    $body .= "\n" if length $body;
+    $body .= "$start $mode >>>\ndofile(" . encode_json(decode_utf8($module)) . ").setup{$options}\n$end\n";
+} elsif ($created && $body eq '') {
+    $body = undef;
+}
+
+sub check_keys {
+    my ($active) = @_;
+    my $map = rex_json('keymap');
+    my %found;
+    for my $binding (@{$map->{bindings}}) {
+        my $key = lc $binding->{keys}[0];
+        $key =~ s/\[key([fg])\]/$1/;
+        my $action = $binding->{action};
+        if (exists $keys{$key}) {
+            die "$key is already bound to $action. Existing shortcuts take priority.\n"
+                if $action ne $keys{$key} || ++$found{$key} > 1;
+        } elsif ($active && $action =~ /^rex_plugin_(fzf|lazygit)$/) {
+            die "Rex still has $action loaded. Check the server's configuration path.\n";
+        }
+    }
+    for my $action (@{$map->{actions}}) {
+        for my $binding (@{$action->{keys} // []}) {
+            my $key = lc $binding->{key};
+            die "$key conflicts with $action->{name}\n" if exists $keys{$key};
+        }
+    }
+    die "Rex did not load the requested shortcuts\n" if $active && keys(%found) != keys(%keys);
+}
+
+sub install_config {
+    my ($contents, $expected, $validate) = @_;
+    my $tmp;
+    if (defined $contents) {
+        my $fh;
+        ($fh, $tmp) = tempfile('.rex-plugin-XXXXXX', DIR => dirname($config), UNLINK => 1);
+        print $fh $contents or die "Write failed: $!\n";
+        close $fh or die "Write failed: $!\n";
+        if (-e $config) {
+            chmod((stat($config))[2] & 0777, $tmp) or die "chmod: $!\n";
+        }
+        if ($validate) {
+            my $report = rex_json('config', 'check', $tmp);
+            for my $problem (@{$report->{diagnostics}}) {
+                die "$problem->{message}\n" if $problem->{message} =~ /rex_plugin_(fzf|lazygit)/;
+                warn "$problem->{message}\n";
+            }
+        }
+    }
+    my $actual = read_file($config);
+    die "Rex config changed concurrently. Refusing to overwrite it.\n"
+        if defined($actual) != defined($expected) || ($actual // '') ne ($expected // '');
+    if (!defined $contents) {
+        unlink $config or die "Cannot remove $config: $!\n";
+        return;
+    }
+    rename $tmp, $config or die "Cannot replace $config: $!\n";
+}
+
+check_keys(0) if $command eq 'setup';
+make_path(dirname($config));
+install_config($body, $original, 1);
+eval {
+    rex_json('config', 'reload');
+    check_keys(1);
+    1;
+} or do {
+    my $error = $@;
+    install_config($original, $body, 0);
+    rex_json('config', 'reload');
+    die "Restored the previous configuration. $error";
+};
+print "Rex reloaded: $config\n";
+print "$_  $keys{$_}\n" for sort keys %keys;

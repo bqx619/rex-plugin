@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+# Keep fzf's input and key bindings independent of the user's shell integration.
+unset FZF_DEFAULT_COMMAND FZF_DEFAULT_OPTS FZF_DEFAULT_OPTS_FILE
+export REX_PLUGIN_DIR="${0%/*}"
+for tool in fzf glow xan bat; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "Missing $tool. Check the rex-plugin Homebrew dependencies." >&2
+    exit 1
+  fi
+done
+
+status=0
+fzf --walker=file,hidden --walker-skip=.git,node_modules,target,.venv \
+  --scheme=path --layout=reverse --info=inline --prompt='Files › ' \
+  --header='Enter edit  ·  Tab preview  ·  Esc close' \
+  --with-shell='/bin/sh -c' \
+  --preview='"$REX_PLUGIN_DIR/preview" {}' \
+  --preview-window='right,60%,border-left,<90(down,55%,border-top)' \
+  --bind='tab:toggle-preview' \
+  --bind='enter:become("$REX_PLUGIN_DIR/edit" {})' \
+  || status=$?
+case "$status" in
+  0|1|130) exit 0 ;;
+  *) exit "$status" ;;
+esac

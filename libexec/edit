@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+# fzf's walker returns relative paths. Pass the file as one absolute argument.
+case "$1" in /*) file=$1 ;; *) file=$PWD/$1 ;; esac
+[ -f "$file" ] || { echo 'File unavailable' >&2; exit 1; }
+editor=${VISUAL:-${EDITOR:-}}
+if [ -n "$editor" ]; then
+  if [ -x "$editor" ]; then exec "$editor" "$file"; fi
+  # Allow simple editor flags, without evaluating shell expressions or globs.
+  set -f
+  # shellcheck disable=SC2086
+  set -- $editor
+  [ "$#" -gt 0 ] || { echo "Empty editor command" >&2; exit 1; }
+  exec "$@" "$file"
+fi
+if [ "$(uname -s)" = Darwin ]; then
+  exec /usr/bin/open -t "$file"
+fi
+exec vi "$file"

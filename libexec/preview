@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+
+file=$1
+case "$file" in /*) ;; *) file=./$file ;; esac
+if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+  echo 'File unavailable'
+  exit 0
+fi
+
+width=${FZF_PREVIEW_COLUMNS:-80}
+case "$width" in ''|*[!0-9]*) width=80 ;; esac
+[ "$width" -ge 20 ] || width=20
+unset XAN_VIEW_ARGS BAT_OPTS
+export BAT_CONFIG_PATH=/dev/null
+
+# Bound input even for a single huge line. Strip terminal controls before rendering.
+sample() {
+  head -c 262144 < "$file" | LC_ALL=C tr -d '\000-\010\013\014\016-\037\177'
+}
+
+text() {
+  head -c 262144 < "$file" | bat --paging=never --style=numbers --color=always \
+    --sanitize=always --file-name="$file"
+}
+
+case "$file" in
+  *.[mM][dD]|*.[mM][dD][xX]|*.[mM][aA][rR][kK][dD][oO][wW][nN])
+    sample | glow --images=false --pager=false -s dark -w "$width" - 2>/dev/null || text
+    ;;
+  *.[ctCT][sS][vV])
+    case "$file" in *.[tT][sS][vV]) sep=$(printf '\t') ;; *) sep=, ;; esac
+    sample | xan view -d "$sep" -l 100 --cols "$width" --color always \
+      --repeat-headers never -IM -t rounded 2>/dev/null || text
+    ;;
+  *) text ;;
+esac
