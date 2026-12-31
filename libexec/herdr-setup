@@ -1,0 +1,147 @@
+#!/usr/bin/env perl
+# Manage personal Herdr desktop mods without changing the layout or Rex config.
+use strict;
+use warnings;
+use Cwd qw(abs_path);
+use Digest::SHA qw(sha256_hex);
+use Encode qw(decode_utf8);
+use File::Basename qw(dirname);
+use File::Path qw(make_path);
+use File::Temp qw(tempdir tempfile);
+use JSON::PP qw(decode_json encode_json);
+
+my ($root, $command, $only) = @ARGV;
+my $home = $ENV{HERDR_APP_HOME} || "$ENV{HOME}/.config/herdr-app";
+my $path = "$home/keys.json";
+my $setup = $command eq 'setup';
+my %key = (fzf => 'alt-f', lazygit => 'alt-g');
+my %title = (fzf => 'Find Files', lazygit => 'LazyGit');
+my $json = JSON::PP->new->canonical->ascii;
+
+sub read_file {
+    open my $fh, '<', $_[0] or die "Cannot read $_[0]: $!\n";
+    local $/;
+    return <$fh> // '';
+}
+
+sub write_file {
+    open my $fh, '>', $_[0] or die "Cannot write $_[0]: $!\n";
+    print $fh $_[1] or die "Write failed: $!\n";
+    close $fh or die "Write failed: $!\n";
+}
+
+die "Open Herdr desktop once before setup (missing $path).\n" if $setup && !-f $path;
+exit 0 if !-d $home;
+$path = abs_path($path) || die "Broken keys.json link\n" if -l $path;
+my $exists = -f $path ? 1 : 0;
+my $raw = $exists ? read_file($path) : '{}';
+my $keys = decode_json($raw);
+die "Invalid Herdr key map\n" unless ref($keys) eq 'HASH';
+my %want;
+my $updated = $raw;
+my (@add, $removed);
+for my $tool (sort keys %key) {
+    my $k = $key{$tool};
+    my $action = "mod.open:rex-plugin-$tool";
+    $want{$tool} = $setup && (!$only || $only eq "--$tool-only");
+    for my $section (keys %$keys) {
+        my $bindings = $keys->{$section};
+        die "Invalid Herdr key section $section\n" unless ref($bindings) eq 'HASH';
+        for my $binding (keys %$bindings) {
+            next unless lc($binding) eq $k || lc($binding) =~ /^\Q$k\E\s/;
+            if ($section eq 'terminal' && $binding eq $k && $bindings->{$k} eq $action) {
+                delete $bindings->{$k};
+                $removed = 1;
+                $updated =~ s/\n    "\Q$k\E": "\Q$action\E",?//;
+            } elsif ($want{$tool}) {
+                die "$binding is already bound in Herdr ($section). No changes made.\n";
+            }
+        }
+    }
+    push @add, qq{    "$k": "$action"} if $want{$tool};
+}
+
+# Insert into the existing terminal section so unset can restore the exact
+# default file. Herdr uses a byte comparison when upgrading default keys.
+if (@add) {
+    if (!exists $keys->{terminal}) {
+        my $section = qq{\n  "terminal":  {}} . (keys(%$keys) ? ',' : '');
+        $updated =~ s/\{/\{$section/;
+        $keys->{terminal} = {};
+    }
+    my $insert = "\n" . join(",\n", @add) . (keys(%{$keys->{terminal}}) ? ',' : '');
+    $updated =~ s/("terminal"\s*:\s*\{)/$1$insert/;
+    $keys->{terminal}{$key{$_}} = "mod.open:rex-plugin-$_" for grep { $want{$_} } keys %want;
+} elsif ($removed && !keys(%{$keys->{terminal}}) && $updated =~ s/\n  "terminal":  \{\},?//) {
+    delete $keys->{terminal};
+}
+# If the user reformatted the bindings, preserve the parsed values instead.
+$updated = $json->pretty->encode($keys)
+    unless eval { $json->encode(decode_json($updated)) eq $json->encode($keys) };
+
+my $mods = "$home/mods";
+my $stage = tempdir('.rex-plugin-XXXXXXXX', DIR => $home, CLEANUP => 1);
+my (@install, @remove);
+for my $tool (sort keys %key) {
+    my $name = "rex-plugin-$tool";
+    my $dir = "$mods/$name";
+    my $link = "$root/herdr.js";
+    if (-e $dir || -l $dir) {
+        my $owned = !-l $dir && -f "$dir/.rex-plugin" && (readlink("$dir/main.js") // '') eq $link;
+        die "Refusing to overwrite $dir\n" if !$owned && $want{$tool};
+        next unless $owned;
+        if ($want{$tool}) {
+            system('herdr-app', 'check', $dir) == 0 or die "Herdr check failed for $name\n";
+        } else {
+            my $files = decode_json(read_file("$dir/.rex-plugin"));
+            for my $file (qw(plugin.js mod.json gpui-kit.d.ts jsconfig.json)) {
+                next unless -f "$dir/$file" && exists $files->{$file};
+                push @remove, "$dir/$file" if sha256_hex(read_file("$dir/$file")) eq $files->{$file};
+            }
+            push @remove, "$dir/main.js", "$dir/.rex-plugin";
+        }
+    } elsif ($want{$tool}) {
+        my $new = "$stage/$name";
+        mkdir $new or die "mkdir: $!\n";
+        symlink $link, "$new/main.js" or die "symlink: $!\n";
+        write_file("$new/plugin.js", 'export const root = ' . $json->encode(decode_utf8($root))
+            . qq{, tool = "$tool";\n});
+        write_file("$new/mod.json", encode_json({place => 'none', title => $title{$tool},
+            overlay => {width => 280, height => 36}}) . "\n");
+        system('herdr-app', 'check', $new) == 0 or die "Herdr check failed for $name\n";
+        my %files = map { $_ => sha256_hex(read_file("$new/$_")) }
+                    grep { -f "$new/$_" } qw(plugin.js mod.json gpui-kit.d.ts jsconfig.json);
+        write_file("$new/.rex-plugin", encode_json(\%files));
+        push @install, $name;
+    }
+}
+my $temp;
+if ($updated ne $raw) {
+    my $fh;
+    ($fh, $temp) = tempfile('.rex-plugin-XXXXXXXX', DIR => dirname($path), UNLINK => 1);
+    print $fh $updated or die "Write failed: $!\n";
+    close $fh or die "Write failed: $!\n";
+    chmod((stat($path))[2] & 0777, $temp) or die "chmod: $!\n";
+}
+make_path($mods) if @install;
+my @added;
+eval {
+    for my $name (@install) {
+        rename "$stage/$name", "$mods/$name" or die "Cannot install $name: $!\n";
+        push @added, $name;
+    }
+    die "Herdr keys changed concurrently\n"
+        if $exists != (-f $path ? 1 : 0) || ($exists && read_file($path) ne $raw);
+    rename $temp, $path or die "Cannot replace $path: $!\n" if defined $temp;
+    1;
+} or do {
+    my $error = $@;
+    rename "$mods/$_", "$stage/$_" for @added;
+    die $error;
+};
+for my $file (@remove) {
+    unlink $file or die "Cannot remove $file: $!\n";
+    rmdir dirname($file) if $file =~ m{/\.rex-plugin$};
+}
+print "Herdr shortcuts updated: $path\n";
+print "$key{$_}  $title{$_}\n" for grep { $want{$_} } sort keys %want;

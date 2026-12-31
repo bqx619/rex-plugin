@@ -1,0 +1,64 @@
+#!/usr/bin/env perl
+# The mod starts this on the Mac when a remote finder closes. A separate,
+# short-lived command can finish even after Herdr has disposed of the view.
+use strict;
+use warnings;
+use JSON::PP qw(decode_json);
+use Encode qw(encode_utf8);
+
+my ($address, $mode) = @ARGV;
+$ENV{PATH} .= ":$ENV{HOME}/.local/bin";
+
+sub hc {
+    open my $fh, '-|', 'hc', @_, '--json' or die "Cannot start hc: $!\n";
+    my $data = do { local $/; <$fh> };
+    close $fh or die "hc @_ failed\n";
+    return decode_json($data);
+}
+
+if (($mode // '') eq 'cancel') {
+    # Only the startup race needs retries. The normal path already has an id.
+    die "Invalid launch name\n" unless $address =~ m{\A(?:[\w.-]+/)?rex-plugin-[a-z0-9]+\z};
+    for (1 .. 8) {
+        my $pending = eval { hc('get', $address) };
+        if ($pending) {
+            exit unless ($pending->{labels}{'rex-plugin'} // '') =~ /^(fzf|lazygit)$/;
+            eval { hc('kill', $address) } if $pending->{state} eq 'live';
+            hc('rm', $address) unless $pending->{rm};
+            exit;
+        }
+        select undef, undef, undef, 0.1;
+    }
+    exit;
+}
+
+my ($machine) = $address =~ m{\A([a-zA-Z0-9_][a-zA-Z0-9_.-]*)/t[a-z0-9]+\z}
+    or die "Invalid Herdr terminal\n";
+my $terminal = hc('get', $address);
+exit unless ($terminal->{labels}{'rex-plugin'} // '') eq 'fzf';
+hc('kill', $address) if $terminal->{state} eq 'live';
+hc('rm', $address);
+my $file = $terminal->{labels}{'rex-plugin.file'};
+exit unless defined $file && length $file && $terminal->{state} eq 'finished';
+my $cwd = $terminal->{cwd};
+die "Invalid remote path\n" if $cwd !~ m{^/} || $file =~ m{^/|(?:^|/)\.\.?(?:/|$)|\0};
+
+# Only the local machine registry supplies the SSH destination. A custom
+# --via transport needs a matching SSH alias for the desktop editor.
+my ($host) = grep { $_->{name} eq $machine } @{hc('machine', 'ls')->{machines}};
+die "Unknown Herdr machine\n" unless $host;
+my $target = $host->{via} ? $machine : $host->{target};
+$target =~ s{^ssh://}{};
+die "Invalid SSH endpoint\n" unless $target =~
+    /\A(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\@)?(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*|\[[a-fA-F0-9:.]+\])(?::[0-9]+)?\z/;
+
+sub url {
+    my $path = encode_utf8(shift);
+    $path =~ s{([^A-Za-z0-9/._~-])}{sprintf("%%%02X", ord($1))}ge;
+    return "ssh://$target$path";
+}
+
+my $project = url($cwd);
+$cwd =~ s{/$}{};
+exec 'zed', '--', $project, url("$cwd/$file");
+die "Cannot start Zed: $!\n";

@@ -1,10 +1,18 @@
-# Invoked by the destination Rex server. Never use the origin host's PATH.
+# Invoked by the destination terminal server. Never use the origin host's PATH.
 set -eu
+client=rex
+if [ "$1" = --herdr ]; then
+  shift
+  client=hc
+  export REX_PLUGIN_HERDR=1 REX_PLUGIN_EXTENDED=0
+else
+  unset REX_PLUGIN_HERDR
+fi
 tool=$1
 cd "$2" || exit 1
 export REX_PLUGIN_SSH="$3"
 shift 3
-if ! command -v "$tool" >/dev/null 2>&1 || ! command -v rex >/dev/null 2>&1; then
+if ! command -v "$tool" >/dev/null 2>&1 || ! command -v "$client" >/dev/null 2>&1; then
   login_path=$("${SHELL:-/bin/sh}" -lc 'printenv PATH' 2>/dev/null | tail -1)
   [ -z "$login_path" ] || PATH=$PATH:$login_path
 fi

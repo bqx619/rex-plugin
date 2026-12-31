@@ -8,6 +8,11 @@ if [ -z "${REX_PLUGIN_SSH:-}" ]; then
   exec zed -- "$PWD" "$file"
 fi
 
+if [ "${REX_PLUGIN_HERDR:-}" = 1 ]; then
+  # Return only the relative path. The client owns the SSH target and project root.
+  exec hc label "${HC_TERMINAL_ID:?}" "rex-plugin.file=${1#./}" >/dev/null
+fi
+
 # A remote shell cannot launch the desktop CLI. Ask the Rex client to open the
 # project and then the selected path through Zed's SSH URL handler.
 perl -e '

@@ -10,11 +10,13 @@ use FindBin qw($Bin $RealBin);
 use JSON::PP qw(decode_json encode_json);
 use Encode qw(decode_utf8);
 
-my $usage = "Usage: rex-plugin setup [--fzf-only | --lazygit-only]\n       rex-plugin unset\n";
+my $usage = "Usage: rex-plugin setup [--herdr] [--fzf-only | --lazygit-only]\n       rex-plugin unset [--herdr]\n";
 my $command = shift // '';
 if ($command eq '--help' || $command eq 'help') { print $usage; exit 0 }
+my $herdr = grep { $_ eq '--herdr' } @ARGV;
+@ARGV = grep { $_ ne '--herdr' } @ARGV;
 my $only = shift // '';
-die $usage if @ARGV || !($command eq 'setup' && $only =~ /^(?:--(?:fzf|lazygit)-only)?$/
+die $usage if @ARGV || $herdr > 1 || !($command eq 'setup' && $only =~ /^(?:--(?:fzf|lazygit)-only)?$/
                           || $command eq 'unset' && !$only);
 
 sub rex_json {
@@ -38,6 +40,11 @@ my $opt = dirname($Bin) . '/opt/rex-plugin';
 $opt = "$1/opt/rex-plugin" if !-d $opt && $package =~ m{\A(.+)/Cellar/rex-plugin/[^/]+\z};
 my $module = "$opt/libexec/init.lua";
 $module = "$package/libexec/init.lua" unless -f $module;
+if ($herdr) {
+    my $root = dirname($module);
+    exec $^X, "$root/herdr-setup", $root, $command, $only;
+    die "Cannot start Herdr setup: $!\n";
+}
 my $config = $ENV{REX_CONFIG} || ($ENV{XDG_CONFIG_HOME} || "$ENV{HOME}/.config") . '/rex/init.lua';
 $config = abs_path($config) || die "Cannot resolve $config\n" if -l $config;
 my $original = read_file($config);

@@ -1,13 +1,13 @@
 # Rex Plugin
 
-Open a file finder or LazyGit in a floating [Rex](https://www.superlogical.com/rex) terminal without leaving the current tab. Both shortcuts use the foreground directory of the terminal pane that triggered them, including after a `cd`.
+Open a file finder or LazyGit in a floating [Rex](https://www.superlogical.com/rex) or [Herdr desktop](#herdr-desktop) terminal without leaving the current tab. Both shortcuts use the foreground directory of the terminal pane that triggered them, including after a `cd`.
 
 | Shortcut on Mac | Action | Controls |
 | --- | --- | --- |
 | **⌥ F** | Browse a directory tree with live previews | Type to search, Tab for a full preview, Enter for Zed, Esc to cancel |
 | **⌥ G** | Open LazyGit in the current project | Esc backs out of a dialog and closes LazyGit at the top level. The q key also quits |
 
-Each shortcut creates a native Rex terminal block in a floating layer of the source window. Tab expands the preview inside the same block. When the program exits, the block closes. LazyGit receives its own configuration overlay, leaving your normal LazyGit settings intact. Both actions are also available under **Rex Plugin** in the command palette.
+In Rex, each shortcut creates a native terminal block in a floating layer of the source window. Tab expands the preview inside the same block. When the program exits, the block closes. LazyGit receives its own configuration overlay, leaving your normal LazyGit settings intact. Both Rex actions are also available under **Rex Plugin** in the command palette.
 
 ## Appearance
 
@@ -23,7 +23,7 @@ Code and Markdown use the same colors for keywords, functions, strings and numbe
 
 ## Install
 
-Install on the Mac running Rex. The `rex` and `zed` commands must be on your PATH. Tested on macOS with Rex Server `1.1.0-preview.4`, fzf `0.77.0` and Homebrew 7. If your existing Zed installation already provides the CLI, skip the cask install.
+Install on the Mac running the desktop app. For Rex, put `rex` and `zed` on your PATH. Tested on macOS with Rex Server `1.1.0-preview.4`, fzf `0.77.0` and Homebrew 7. If your existing Zed installation already provides the CLI, skip the cask install. For Herdr only, replace the final command with `rex-plugin setup --herdr`.
 
 ```sh
 brew install --cask zed
@@ -35,7 +35,25 @@ rex-plugin setup
 
 On older Homebrew versions without `brew trust`, skip that line. The formula checks for the Zed CLI and installs fzf, fd, LazyGit, Glow, xan and bat.
 
-### Upgrade
+## Herdr desktop
+
+Open [Herdr App](https://github.com/herdrdev/herdr-app) once so it creates its default keys. Put `herdr-app`, `hc` and `zed` on your PATH. With the same Homebrew formula installed, run
+
+```sh
+rex-plugin setup --herdr
+```
+
+This targets the desktop app's [mods and keyboard settings](https://github.com/herdrdev/herdr-app/blob/v0.1.21/defaults/AGENTS.md#keys-keysjson). Herdr's separate terminal multiplexer uses a different configuration. No Rex installation is required for Herdr. Tested with Herdr App 0.1.21 and herdr-core 0.1.23 on Apple Silicon.
+
+- Focus a terminal and press **⌥ F** or **⌥ G**. The popup occupies 90% of the window. It uses the active terminal directory and machine, the Herdr terminal palette and the same controls as in Rex. Use the title bar's **×** to stop the popup. Escape stays with the running tool.
+- On keyboards where Option types characters, set **Settings → Keyboard → Option as Alt** to the desired side. Setup leaves this preference alone.
+- Use `rex-plugin setup --herdr --fzf-only` or `rex-plugin setup --herdr --lazygit-only` for one tool. Run `rex-plugin unset --herdr` to remove the Herdr integration. The Rex commands remain independent. Remove both integrations before uninstalling the shared package if you enabled both.
+- Setup checks the mods with `herdr-app check`, refuses shortcut conflicts and uses the app's live reload. It manages two personal mods and entries in `keys.json` under `$HERDR_APP_HOME` (default `~/.config/herdr-app`). Herdr treats modified key files as personal on app upgrades. Unset restores the original default bytes when no other edits intervene.
+- Use `brew upgrade` normally. The mods link to the Homebrew `opt` path. Open a new popup for the updated helpers.
+
+For a remote Herdr space, install the terminal tools on that machine and make `hc` available there. The plugin sends temporary helpers through herdr-core. Remote Enter returns the selected path to the Mac, then starts Zed with [SSH URLs](https://zed.dev/docs/remote-development) for the directory and file. The local Herdr machine registry supplies the SSH destination. For a custom `hc machine add --via` connection, configure a matching SSH alias using the machine name. The Mac must be able to connect over SSH.
+
+## Upgrade
 
 Once the shortcuts are configured, run `brew upgrade` as usual, or `brew upgrade bqx619/tap/rex-plugin` to upgrade just this formula. Open a new finder or LazyGit block to use the update. You can close and reopen an existing popup whenever you are ready.
 
@@ -124,7 +142,7 @@ rex_plugin_ssh = {
 
 `libexec/init.lua` registers the shortcuts and caches the launcher by installation directory. Keep its call to `launch.lua` compatible across releases. The launcher queries the source terminal block and creates a floating terminal through `session.new_layer`. Small scripts connect fzf to the renderers and editor. Run `rex config reload` after editing Lua in place in a checkout. The repository uses [these development guidelines](AGENTS.md) in Chinese.
 
-With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`. The tests start two isolated Rex servers, inspect block placement and process cleanup, and capture Zed arguments and remote URLs without opening a desktop app or contacting your hosts. To test a Homebrew installation instead, set `REX_PLUGIN_PREFIX` to the output of `brew --prefix rex-plugin`.
+With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`. The tests start two isolated Rex servers, inspect block placement and process cleanup, and capture Zed arguments and remote URLs without opening a desktop app or contacting your hosts. Run `python3 tests/herdr.py` for the independent Herdr configuration and SSH relay tests. It uses the installed mod checker when available and a stub otherwise. To test a Homebrew installation instead, set `REX_PLUGIN_PREFIX` to the output of `brew --prefix rex-plugin`.
 
 ### Measuring preview latency
 
