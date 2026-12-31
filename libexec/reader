@@ -54,7 +54,7 @@ echo "change-input-label(L$line)+change-footer(Go to line › $line)"'
 
 # Both views open the selected row. fzf substitutes the quoted path only
 # when executing the action, never as part of a generated action string.
-export REX_OPEN='become("$REX_PLUGIN_DIR/edit" {s2..})'
+export REX_OPEN='become(/bin/sh "$REX_PLUGIN_DIR/edit" {s2..})'
 enter='
 if [ -n "$FZF_INPUT_LABEL" ]; then
   line=${FZF_INPUT_LABEL#L}

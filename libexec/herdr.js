@@ -8,13 +8,13 @@ import { root, tool } from "./plugin.js";
 const finder = tool === "fzf";
 const title = finder ? "Find Files" : "LazyGit";
 
-async function command(machine, cwd) {
-  if (!machine) {
-    return finder
-      ? ["/usr/bin/env", "REX_PLUGIN_SSH=", "REX_PLUGIN_LIVE=1", "REX_PLUGIN_EXTENDED=0", root + "/files"]
-      : ["lazygit", "--override-config-file", root + "/lazygit.yml"];
-  }
+function localCommand() {
+  return finder
+    ? ["/usr/bin/env", "REX_PLUGIN_SSH=", "REX_PLUGIN_LIVE=1", "REX_PLUGIN_EXTENDED=0", root + "/files"]
+    : ["lazygit", "--override-config-file", root + "/lazygit.yml"];
+}
 
+async function remoteCommand(machine, cwd) {
   // hc carries argv directly. No shell interpolation or remote installation.
   const files = finder
     ? ["files", "tree", "preview", "glow.json", "themes/Merino.tmTheme", "reader", "edit"]
@@ -40,7 +40,9 @@ export default class Popup extends View {
       try {
         if (!pane?.pane || !pane.terminal || !pane.cwd || machine === undefined)
           throw new Error("Focus a terminal with a working directory first.");
-        const argv = await command(machine, pane.cwd);
+        // An already-resolved promise can wait for Herdr's next scheduler tick.
+        // Submit the local terminal before yielding to the host for the first time.
+        const argv = machine ? await remoteCommand(machine, pane.cwd) : localCommand();
         if (this.closed) return;
         // A fast Escape can dispose of this view before hc returns its address.
         const name = "rex-plugin-" + Math.random().toString(36).slice(2, 14);

@@ -116,7 +116,7 @@ Both views wrap long lines and preview up to 256 KiB. Code and text arrive as a 
 | Markdown, MDX | `glow` with terminal colors and image loading disabled |
 | CSV, TSV | `xan` for up to 100 rows. If columns or cells would be omitted, the preview switches to vertical records or the original text |
 
-Homebrew prepares a private bat theme cache during installation. In a checkout or on a remote host the first code preview builds a temporary cache for that block. Older bat versions can fall back to basic ANSI highlighting. Your normal bat configuration stays intact.
+Homebrew prepares the bat theme and syntax cache during installation. On a remote host, the first code preview builds those assets under `$XDG_CACHE_HOME/rex-plugin` (default `~/.cache/rex-plugin`). Later popups reuse them until bat or the theme changes. This cache contains no project files or rendered previews. You can delete it between sessions. A read-only cache directory or a source checkout uses the block's temporary directory instead. Older bat versions can fall back to basic ANSI highlighting. Your normal bat configuration stays intact.
 
 ## Opening projects in Zed
 
@@ -147,6 +147,8 @@ With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`.
 ### Measuring preview latency
 
 Run `python3 tests/latency.py --samples 20` to measure median and P95 times for Tab, Esc, first displayed lines, completed previews and revisits. A 120 × 32 pseudo-terminal waits for the file marker and the final fzf line count separately. Pass another checkout or installed prefix as the positional argument to compare versions against the same 4 KiB and 255 KiB fixtures. The measurements exclude GUI drawing and network latency.
+
+See [Herdr startup measurements](https://github.com/bqx619/rex-plugin/blob/main/docs/performance.md) for the time from opening each mod to its first usable terminal output and the time spent inside the launcher.
 
 ## License
 

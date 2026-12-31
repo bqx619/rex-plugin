@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 
-# Prefer the formula's tool links over shell version-manager shims.
-base=${0%/*}
+# The finder sources this file in fzf's existing preview shell. Direct
+# invocations (package checks and older fzf) can also locate it via $0.
+base=${REX_PLUGIN_DIR:-${0%/*}}
 if [ -d "$base/tools" ]; then PATH=$base/tools:$PATH; fi
 file=$1
 case "$file" in /*) ;; *) file=./$file ;; esac
@@ -31,15 +32,50 @@ sample() {
   head -c "$limit" < "$input" | LC_ALL=C tr -d '\000-\010\013\014\016-\037\177'
 }
 
-# Installed copies have a private, prebuilt bat cache. On a remote host or
-# in a checkout, compile once on first use in the block's temporary directory.
+# Remote blocks receive a fresh helper directory every time. Share only bat's
+# compiled syntax definitions and theme. All preview data stays in the block.
+remote_assets() (
+  umask 077
+  store=${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}
+  case "$store" in /*) ;; *) exit 1 ;; esac
+  version=$(bat --version) || exit 1
+  version=${version#* }
+  version=${version%% *}
+  case "$version" in ''|*[!0-9.]*) exit 1 ;; esac
+  theme=$(cksum < "$base/themes/Merino.tmTheme") || exit 1
+  shared="$store/rex-plugin/bat-$version-${theme%% *}"
+  if [ ! -f "$shared/ready" ] || [ ! -s "$shared/metadata.yaml" ] ||
+     [ ! -s "$shared/themes.bin" ] || [ ! -s "$shared/syntaxes.bin" ]; then
+    mkdir -p "$shared" || exit 1
+    # Concurrent first opens share the build. Cancellation releases the lock,
+    # and a partial build has no ready marker.
+    perl -e '
+      my ($src, $out) = @ARGV;
+      open my $lock, ">>", "$out/lock" or die $!;
+      flock $lock, 2 or die $!;
+      my @files = map { "$out/$_" } qw(metadata.yaml syntaxes.bin themes.bin);
+      exit if -f "$out/ready" && !grep { !-s } @files;
+      unlink "$out/ready" if -f "$out/ready";
+      system("bat", "cache", "--build", "--source", $src, "--target", $out) == 0 or exit 1;
+      exit 1 if grep { !-s } @files;
+      open my $ok, ">", "$out/ready" or die $!;
+    ' -- "$base" "$shared" || exit 1
+  fi
+  ln -s "$shared" "$assets"
+)
+
+# Homebrew supplies a prebuilt cache. A checkout or read-only remote home
+# can still build a private copy in the block's temporary directory.
 render_text() {
   if ! command -v bat >/dev/null 2>&1; then sample; return; fi
   assets=$base/bat-cache
   if [ ! -s "$assets/metadata.yaml" ] && [ -n "${REX_PLUGIN_CACHE:-}" ]; then
     assets=$REX_PLUGIN_CACHE/bat
     if [ ! -s "$assets/metadata.yaml" ]; then
-      bat cache --build --source "$base" --target "$assets" >/dev/null 2>&1 || :
+      if [ -n "${REX_PLUGIN_SSH:-}" ]; then remote_assets >/dev/null 2>&1 || :; fi
+      if [ ! -s "$assets/metadata.yaml" ]; then
+        bat cache --build --source "$base" --target "$assets" >/dev/null 2>&1 || :
+      fi
     fi
   fi
 

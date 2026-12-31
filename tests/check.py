@@ -85,6 +85,16 @@ def check_preview(repo):
             records = output("perl", LIB / "tree", mode, cwd=scratch,
                              env=dict(os.environ, REX_PLUGIN_TREE=str(state)))
             assert "odd" not in records and "tree" in records
+        (Path(scratch) / "branch").mkdir()
+        (Path(scratch) / "branch/leaf").touch()
+        (Path(scratch) / "file-link").symlink_to("branch/leaf")
+        (Path(scratch) / "loop").symlink_to("branch")
+        (Path(scratch) / "missing").symlink_to("absent")
+        state.write_bytes(b"branch\0")
+        records = output("perl", LIB / "tree", "list", cwd=scratch,
+                         env=dict(os.environ, REX_PLUGIN_TREE=str(state)))
+        assert [r.split("\t", 1)[1] for r in records.split("\0") if r] == [
+            "branch", "branch/leaf", "file-link", "tree"]
         large = Path(scratch) / "sample.py"
         for i in range(6):
             # Keep the same name and size to catch stale cache entries after editing.
@@ -111,6 +121,57 @@ def check_preview(repo):
     print("PASS: Markdown, CSV/TSV, text, limits, malformed and missing files, missing dependency")
 
 
+def check_remote_assets(tmp):
+    # Use the helpers as shipped to the peer, without any Formula assets.
+    root = tmp / "remote cache test"
+    root.mkdir()
+    shutil.copy(LIB / "preview", root)
+    shutil.copytree(LIB / "themes", root / "themes")
+    src = root / "sample.rs"
+    src.write_text("fn private_contents() {}\n")
+    builds = root / "builds"
+    bat = root / "bat"
+    bat.write_text('#!/bin/sh\nif [ "$1" = --version ]; then echo "bat $TEST_VERSION"; exit; fi\n'
+                   'if [ "$1" = cache ]; then echo build >> "$HOME/builds"; fi\n'
+                   'exec "$REAL_BAT" "$@"\n')
+    bat.chmod(0o755)
+    shared = root / "shared"
+
+    def render(name, version="0.27.0"):
+        cache = root / name
+        cache.mkdir()
+        env = dict(os.environ, HOME=str(root), XDG_CACHE_HOME=str(shared), REAL_BAT=shutil.which("bat"),
+                   PATH=f"{root}:{os.environ['PATH']}", REX_PLUGIN_SSH="peer", REX_PLUGIN_CACHE=str(cache),
+                   TEST_VERSION=version)
+        env.pop("REX_PLUGIN_DIR", None)
+        return subprocess.Popen([root / "preview", src], env=env, stdout=subprocess.PIPE)
+
+    def result(proc):
+        data = proc.communicate(timeout=10)[0]
+        assert proc.returncode == 0
+        assert b"\x1b[35mprivate_contents" in data
+        return data
+
+    first, second = render("first"), render("second")
+    assert result(first) == result(second) == result(render("next"))
+    assert builds.read_text().splitlines() == ["build"]
+    asset = next((shared / "rex-plugin").glob("bat-*"))
+    assert not any(b"private_contents" in f.read_bytes() for f in asset.iterdir())
+    (asset / "themes.bin").unlink()
+    result(render("recover"))
+    assert len(builds.read_text().splitlines()) == 2
+    with (root / "themes/Merino.tmTheme").open("a") as theme:
+        theme.write("\n")
+    result(render("changed"))
+    assert len(builds.read_text().splitlines()) == 3
+    result(render("upgrade", "0.28.0"))
+    assert len(builds.read_text().splitlines()) == 4
+    shared = src  # A file cannot be used as a cache directory.
+    result(render("fallback"))
+    assert (root / "fallback/bat/metadata.yaml").is_file()
+    print("PASS: shared bat assets, concurrent builds, invalidation and private fallback")
+
+
 def check_rex(tmp, repo):
     config = tmp / "init.lua"
     cli = ROOT / "bin" / "rex-plugin"
@@ -121,7 +182,7 @@ def check_rex(tmp, repo):
     editor = tools / "zed"
     editor.write_text('#!/bin/sh\nprintf "%s\\0" "$@" > "$HOME/selected"\n')
     editor.chmod(0o755)
-    env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", TMPDIR=str(tmp),
+    env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", TMPDIR=str(tmp), XDG_CACHE_HOME=str(tmp / "cache"),
                VISUAL="false", EDITOR="false", HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / "config"),
                XDG_STATE_HOME=str(tmp / "state"))
     for key in ("REX_BLOCK", "REX_SERVER", "REX_CLIENT", "REX_CONFIG", "NO_COLOR"):
@@ -584,7 +645,7 @@ def check_rex(tmp, repo):
         (workspace / "z-arrival.txt").write_text("Delayed match\n")
         peer_sock = remote / "peer.sock"
         peer_uri = "unix://" + str(peer_sock)
-        peer_env = dict(env, HOME=str(remote), TMPDIR=str(remote), REX_SERVER=peer_uri,
+        peer_env = dict(env, HOME=str(remote), TMPDIR=str(remote), REX_SERVER=peer_uri, XDG_CACHE_HOME=str(remote / "cache"),
                         XDG_CONFIG_HOME=str(remote / "config"), XDG_STATE_HOME=str(remote / "state"),
                         REX_CONFIG=str(remote / "empty.lua"))
         # Simulate a peer with a different Perl location from Homebrew on the Mac.
@@ -715,4 +776,5 @@ if __name__ == "__main__":
         repo = tmp / "sample repo"
         output("git", "init", "-q", "-b", "main", repo)
         check_preview(repo)
+        check_remote_assets(tmp)
         check_rex(tmp, repo)

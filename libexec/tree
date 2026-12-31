@@ -2,7 +2,6 @@
 # fzf sees one display field. The rest of each NUL-delimited record is the real path.
 use strict;
 use warnings;
-use File::Basename qw(dirname basename);
 
 my ($mode, $path) = @ARGV;
 my @skip = qw(.git node_modules target .venv);
@@ -42,24 +41,27 @@ my %expanded;
 sub walk {
     my ($base, $indent, $visit) = @_;
     opendir my $dir, $base or return;
+    my $prefix = $base eq '.' ? '' : "$base/";
     my (@folders, @files);
-    for my $name (readdir $dir) {
+    while (defined(my $name = readdir $dir)) {
         next if $name eq '.' || $name eq '..' || $name =~ /\e/;
-        my $file = $base eq '.' ? $name : "$base/$name";
+        my $file = $prefix . $name;
         if (-d $file) {
-            push @folders, $file unless $skip{$name} || -l $file;
-        } elsif (-f $file) {
-            push @files, $file;
+            push @folders, $name unless $skip{$name} || -l $file;
+        } elsif (-f _) {
+            # Reuse the stat from -d. Only names need sorting and displaying.
+            push @files, $name;
         }
     }
     closedir $dir;
-    for my $folder (sort { lc($a) cmp lc($b) || $a cmp $b } @folders) {
+    for my $name (sort { lc($a) cmp lc($b) || $a cmp $b } @folders) {
+        my $folder = $prefix . $name;
         my $arrow = $expanded{$folder} ? '▾ ' : '▸ ';
-        $visit->($indent . $arrow . basename($folder) . '/', $folder);
+        $visit->($indent . $arrow . $name . '/', $folder);
         walk($folder, "$indent  ", $visit) if $expanded{$folder};
     }
-    for my $file (sort { lc($a) cmp lc($b) || $a cmp $b } @files) {
-        $visit->($indent . '  ' . basename($file), $file);
+    for my $name (sort { lc($a) cmp lc($b) || $a cmp $b } @files) {
+        $visit->($indent . '  ' . $name, $prefix . $name);
     }
 }
 
@@ -77,8 +79,7 @@ if (length($ENV{FZF_QUERY} // '')) {
 exit unless defined $path && length $path;
 my $pos = int($ENV{FZF_POS} || 1);
 if ($mode eq 'left' && !$expanded{$path}) {
-    $path = dirname($path);
-    exit if $path eq '.';
+    exit unless $path =~ s{/[^/]+\z}{};
     my $row = 0;
     walk('.', '', sub { ++$row; $pos = $row if $_[1] eq $path });
 }

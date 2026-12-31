@@ -22,7 +22,7 @@ dir=$(mktemp -d "${TMPDIR:-/tmp}/rex-plugin.XXXXXXXX")
 trap 'rm -r -- "$dir"' EXIT
 trap 'exit 129' HUP
 trap 'exit 143' TERM
-if [ "$tool" = fzf ]; then mkdir "$dir/themes"; fi
+if [ "$tool" = fzf ]; then mkdir "$dir/themes" "$dir/state"; fi
 while [ "$#" -gt 0 ]; do
   printf '%s' "$2" > "$dir/$1"
   shift 2
@@ -41,5 +41,6 @@ for pair in fd:fdfind bat:batcat; do
   fi
 done
 PATH=$dir:$PATH
-chmod 700 "$dir/files" "$dir/tree" "$dir/reader" "$dir/edit" "$dir/preview"
-"$dir/files"
+# Share this shell and its cleanup trap with the finder.
+set -- --remote "$dir"
+. "$dir/files"

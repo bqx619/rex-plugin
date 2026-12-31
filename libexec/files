@@ -7,7 +7,11 @@ unset FZF_DEFAULT_COMMAND FZF_DEFAULT_OPTS FZF_DEFAULT_OPTS_FILE
 export ESCDELAY=${ESCDELAY:-5}
 shell=/bin/sh
 if [ -x /bin/dash ]; then shell=/bin/dash; fi
-export REX_PLUGIN_DIR="${0%/*}"
+if [ "${1:-}" = --remote ]; then
+  export REX_PLUGIN_DIR="$2"
+else
+  export REX_PLUGIN_DIR="${0%/*}"
+fi
 if [ -d "$REX_PLUGIN_DIR/tools" ]; then PATH=$REX_PLUGIN_DIR/tools:$PATH; fi
 # A running pre-0.8 action cannot discover the new Lua loader. Migrate once
 # from its local Homebrew finder. Never reload a remote host or start Rex.
@@ -36,13 +40,17 @@ for tool in $tools; do
   fi
 done
 
-state=$(mktemp -d "${TMPDIR:-/tmp}/rex-plugin.XXXXXXXX")
-trap 'rm -r -- "$state"' EXIT
-trap 'exit 129' HUP
-trap 'exit 143' TERM
-export REX_PLUGIN_TREE="$state/tree" REX_PLUGIN_CACHE="$state/previews"
+if [ "${1:-}" = --remote ]; then
+  # Sourced by remote, whose existing trap owns this directory.
+  state="$REX_PLUGIN_DIR/state"
+else
+  state=$(mktemp -d "${TMPDIR:-/tmp}/rex-plugin.XXXXXXXX")
+  trap 'rm -r -- "$state"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 143' TERM
+fi
+export REX_PLUGIN_TREE="$state/tree" REX_PLUGIN_CACHE="$state"
 : > "$REX_PLUGIN_TREE"
-mkdir "$REX_PLUGIN_CACHE"
 
 # A stock Linux host may only have a distribution fzf and no fd. Keep file
 # selection and Enter working without installing anything on that host.
@@ -57,8 +65,8 @@ if [ -n "${REX_PLUGIN_SSH:-}" ]; then
     find . \( -name .git -o -name node_modules -o -name target -o -name .venv \) -prune \
       -o -type f -print0 | fzf --color="$colors" --read0 --layout=reverse --prompt='Files › ' \
       --header='Enter open in Zed · Esc close' \
-      --preview='"$REX_PLUGIN_DIR/preview" {}' --preview-window=right,60%,wrap \
-      --bind='enter:execute("$REX_PLUGIN_DIR/edit" {})+abort' || [ "$?" -eq 130 ]
+      --preview='exec /bin/sh "$REX_PLUGIN_DIR/preview" {}' --preview-window=right,60%,wrap \
+      --bind='enter:execute(/bin/sh "$REX_PLUGIN_DIR/edit" {})+abort' || [ "$?" -eq 130 ]
     exit
   fi
 fi
@@ -77,7 +85,7 @@ perl "$REX_PLUGIN_DIR/tree" list | fzf --color="$colors,$detail" --ansi --highli
   --header='← → tree   Enter open   Tab preview' \
   --footer="$REX_BROWSE_HINT" --footer-border=none \
   --with-shell="$shell -c" \
-  --preview='exec "$REX_PLUGIN_DIR/preview" {s2..}' \
+  --preview='set -- {s2..}; . "$REX_PLUGIN_DIR/preview"' \
   --preview-window='right,60%,wrap,border-left,<50(down,55%,wrap,border-top)' \
   --bind='ctrl-r:change-preview-window(default,right,75%,wrap,border-left|default,right,45%,wrap,border-left|default,down,65%,wrap,border-top|)' \
   --bind="start:unbind($REX_READ_KEYS,$REX_DIGITS,result-final)" \
