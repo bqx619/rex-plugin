@@ -4,7 +4,7 @@ Open a file finder or LazyGit in a floating [Rex](https://www.superlogical.com/r
 
 | Shortcut on Mac | Action | Controls |
 | --- | --- | --- |
-| **⌥ F** | Browse a directory tree with live previews | Type to search, Tab for a full preview, Enter for Zed, Esc to cancel |
+| **⌥ F** | Browse a directory tree with live previews | Type to search, Tab for a full preview, Enter to open, Esc to cancel |
 | **⌥ G** | Open LazyGit in the current project | Esc backs out of a dialog and closes LazyGit at the top level. The q key also quits |
 
 In Rex, each shortcut creates a native terminal block in a floating layer of the source window. Tab expands the preview inside the same block. When the program exits, the block closes. LazyGit receives its own configuration overlay, leaving your normal LazyGit settings intact. Both Rex actions are also available under **Rex Plugin** in the command palette.
@@ -23,21 +23,20 @@ Code and Markdown use the same colors for keywords, functions, strings and numbe
 
 ## Install
 
-Install on the Mac running the desktop app. For Rex, put `rex` and `zed` on your PATH. Tested on macOS with Rex Server `1.1.0-preview.4`, fzf `0.77.0` and Homebrew 7. If your existing Zed installation already provides the CLI, skip the cask install. For Herdr only, replace the final command with `rex-plugin setup --herdr`.
+Install on the Mac running the desktop app. For Rex, put `rex` on your PATH. Tested on macOS with Rex Server `1.1.0-preview.5`, fzf `0.77.0` and Homebrew 7. For Herdr only, replace the final command with `rex-plugin setup --herdr`.
 
 ```sh
-brew install --cask zed
 brew tap bqx619/tap
 brew trust --formula bqx619/tap/rex-plugin
 brew install bqx619/tap/rex-plugin
 rex-plugin setup
 ```
 
-On older Homebrew versions without `brew trust`, skip that line. The formula checks for the Zed CLI and installs fzf, fd, LazyGit, Glow, xan and bat.
+On older Homebrew versions without `brew trust`, skip that line. The formula installs fzf, fd, LazyGit, Glow, xan and bat. Files open with their system default applications unless you [choose an editor](#opening-files).
 
 ## Herdr desktop
 
-Open [Herdr App](https://github.com/herdrdev/herdr-app) once so it creates its default keys. Put `herdr-app`, `hc` and `zed` on your PATH. With the same Homebrew formula installed, run
+Open [Herdr App](https://github.com/herdrdev/herdr-app) once so it creates its default keys. Put `herdr-app` and `hc` on your PATH. With the same Homebrew formula installed, run
 
 ```sh
 rex-plugin setup --herdr
@@ -51,11 +50,11 @@ This targets the desktop app's [mods and keyboard settings](https://github.com/h
 - Setup checks the mods with `herdr-app check`, refuses shortcut conflicts and uses the app's live reload. It manages two personal mods and entries in `keys.json` under `$HERDR_APP_HOME` (default `~/.config/herdr-app`). Herdr treats modified key files as personal on app upgrades. Unset restores the original default bytes when no other edits intervene.
 - Use `brew upgrade` normally. The mods link to the Homebrew `opt` path. Open a new popup for the updated helpers.
 
-For a remote Herdr space, install the terminal tools on that machine and make `hc` available there. The plugin sends temporary helpers through herdr-core. Remote Enter returns the selected path to the Mac, then starts Zed with [SSH URLs](https://zed.dev/docs/remote-development) for the directory and file. The local Herdr machine registry supplies the SSH destination. For a custom `hc machine add --via` connection, configure a matching SSH alias using the machine name. The Mac must be able to connect over SSH.
+For a remote Herdr space, install the terminal tools on that machine and make `hc` available there. The plugin sends temporary helpers through herdr-core. Enter returns the selected path to the Mac. The system opener downloads a copy using `hc exec` and `dd`. For Zed or Winc, the local Herdr machine registry supplies the SSH destination. For a custom `hc machine add --via` connection, configure a matching SSH alias using the machine name.
 
 ## Upgrade
 
-Once the shortcuts are configured, run `brew upgrade` as usual, or `brew upgrade bqx619/tap/rex-plugin` to upgrade just this formula. Open a new finder or LazyGit block to use the update. You can close and reopen an existing popup whenever you are ready.
+Once the shortcuts are configured, run `brew upgrade` as usual, or `brew upgrade bqx619/tap/rex-plugin` to upgrade just this formula. Open a new finder or LazyGit block to use the update. Configurations from v0.9.1 or earlier use the new system default. To keep the previous behavior, run setup once with `--editor zed` and any previous tool or app flags.
 
 The shortcuts check Homebrew's `opt` link on launch and load the new Lua code once when the target changes. This works for local and remote panes, preserves single-tool selections and SSH aliases, and needs no background process. Leave `setup` for initial configuration or changing which tools are enabled.
 
@@ -83,7 +82,7 @@ With an empty query the left pane shows the current directory, folders first. Ex
 | --- | --- |
 | ↑ / ↓ | Select a file or folder |
 | → / ← | Expand a folder or collapse it or its parent. While searching, move the text cursor |
-| Enter or double-click | Toggle the selected folder or open the file in Zed |
+| Enter or double-click | Toggle the selected folder or open the file |
 | Tab | Fill the floating block with the selected preview |
 | Drag the divider | Resize the list and preview within the floating block |
 | Ctrl + R | Cycle through 75% right, 45% right, 65% below and the default 60% right. The default moves below in narrow terminals |
@@ -99,7 +98,7 @@ The same fzf process expands the current preview without switching terminal scre
 
 | Control | Action |
 | --- | --- |
-| Enter | Open the selected file and its project in Zed. On a folder, return to the tree |
+| Enter | Open the selected file. On a folder, return to the tree |
 | ↑ / ↓ or k / j | Scroll one line |
 | Page Up / Page Down or b / Space | Scroll one page |
 | u / d | Scroll half a page up or down |
@@ -118,17 +117,28 @@ Both views wrap long lines and preview up to 256 KiB. Code and text arrive as a 
 
 Homebrew prepares the bat theme and syntax cache during installation. On a remote host, the first code preview builds those assets under `$XDG_CACHE_HOME/rex-plugin` (default `~/.cache/rex-plugin`). Later popups reuse them until bat or the theme changes. This cache contains no project files or rendered previews. You can delete it between sessions. A read-only cache directory or a source checkout uses the block's temporary directory instead. Older bat versions can fall back to basic ANSI highlighting. Your normal bat configuration stays intact.
 
-## Opening projects in Zed
+## Opening files
 
-Enter opens the pane directory as the project and the selected file inside it. On the local machine the plugin calls `zed -- "$directory" "$file"`. The root stays at the directory where you launched the finder, even when you select a file several folders down.
+Choose one setup command for each app. Enter and double-click use that choice in both the tree and full preview. The choice applies to the finder only. It does not change file associations or the Git editor.
+
+| Open with | Rex | Herdr desktop |
+| --- | --- | --- |
+| System default | `rex-plugin setup` | `rex-plugin setup --herdr` |
+| Zed | `rex-plugin setup --editor zed` | `rex-plugin setup --herdr --editor zed` |
+| Winc | `rex-plugin setup --editor winc` | `rex-plugin setup --herdr --editor winc` |
+
+Omitting `--editor` resets the choice for that app. Repeat `--fzf-only` if you want to leave LazyGit disabled. Both `--editor winc` and `--editor=winc` work. Open a new finder after changing the setting.
+
+- **System default** opens only the selected local file with `open` on macOS. A remote file is downloaded and opened as a local copy. Rex handles its own download. Herdr saves each copy in a unique directory under `~/Downloads`. Edits to a copy are **not** sent back to the host.
+- **Zed or Winc** requires its CLI on the Mac. The editor receives the original pane directory as the project root, then the selected file, even several folders deep. For remote projects the editor connects to the host over SSH and edits the original file. See [Zed remote development](https://zed.dev/docs/remote-development) or [Winc's command-line manual](https://winc.si/zh-cn/manual/command-line/). Enable the SSH Remote module in Winc. The plugin passes the project and file in a single call, with `:1` on the remote file URL.
 
 ### Other Rex hosts
 
 Use a Rex remote session or a pane created with `--host`. The floating block runs on the source host. An ordinary `ssh` process inside a local shell does not make that shell a Rex remote block.
 
 - The target needs a POSIX shell and the tool you launch. For LazyGit use a version with `--override-config-file`. For the finder use fzf and Perl. With fzf 0.77+ and fd you get the full tree and reader. Older fzf or missing fd selects a flat search. The tree runs with the target host’s `perl` on PATH, regardless of the Perl version on the Mac. Debian’s `fdfind` and `batcat` names are supported. Missing preview renderers fall back to text.
-- The launcher supplies small helper scripts through the Rex terminal command. It writes them in a private temporary directory for the block lifetime. There is no remote package install or permanent watcher. The target needs an executable temporary directory.
-- Remote Enter uses `rex open` to send two [Zed SSH links](https://zed.dev/docs/remote-development) to the client in order, first the pane directory and then the selected file. The file stays on the host. Rex Remote Control must be enabled on the client, and Zed must be able to reach the same account over SSH. Zed can prompt for SSH authentication and install its own server on first use.
+- The launcher sends small helpers through the Rex terminal command and keeps them in a private temporary directory for the block lifetime. No remote package install or permanent watcher is required.
+- The system default and Zed use `rex open` on the host. Enable Rex Remote Control on the client. Winc uses a local helper that waits for the finder to exit and reads the selected relative path from that block's final output. Escape or closing the block cancels the request. The SSH target and project root always come from the launching side.
 - An SSH endpoint from Rex takes precedence over the Rex host label. Otherwise the label should resolve as an SSH alias on your Mac. To override either, define `rex_plugin_ssh` **above** the generated section of your Rex `init.lua` and run `rex config reload`. Keys can be Rex host labels or host IDs. Values are SSH aliases or `[user@]host[:port]`. Keep credentials in your local SSH configuration.
 
 ```lua
@@ -142,7 +152,7 @@ rex_plugin_ssh = {
 
 `libexec/init.lua` registers the shortcuts and caches the launcher by installation directory. Keep its call to `launch.lua` compatible across releases. The launcher queries the source terminal block and creates a floating terminal through `session.new_layer`. Small scripts connect fzf to the renderers and editor. Run `rex config reload` after editing Lua in place in a checkout. The repository uses [these development guidelines](AGENTS.md) in Chinese.
 
-With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`. The tests start two isolated Rex servers, inspect block placement and process cleanup, and capture Zed arguments and remote URLs without opening a desktop app or contacting your hosts. Run `python3 tests/herdr.py` for the independent Herdr configuration and SSH relay tests. It uses the installed mod checker when available and a stub otherwise. To test a Homebrew installation instead, set `REX_PLUGIN_PREFIX` to the output of `brew --prefix rex-plugin`.
+With the tools above, Perl and Python 3 installed, run `python3 tests/check.py`. The tests start two isolated Rex servers, inspect block placement and process cleanup, and capture opener arguments and remote URLs without opening an editor or contacting your hosts. Run `python3 tests/herdr.py` for the independent Herdr configuration and SSH relay tests. It uses the installed mod checker when available and a stub otherwise. To test a Homebrew installation instead, set `REX_PLUGIN_PREFIX` to the output of `brew --prefix rex-plugin`.
 
 ### Measuring preview latency
 

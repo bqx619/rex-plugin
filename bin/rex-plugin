@@ -5,19 +5,35 @@ use warnings;
 use Cwd qw(abs_path);
 use File::Basename qw(dirname);
 use File::Path qw(make_path);
+use File::Spec;
 use File::Temp qw(tempfile);
 use FindBin qw($Bin $RealBin);
 use JSON::PP qw(decode_json encode_json);
 use Encode qw(decode_utf8);
 
-my $usage = "Usage: rex-plugin setup [--herdr] [--fzf-only | --lazygit-only]\n       rex-plugin unset [--herdr]\n";
+my $usage = "Usage: rex-plugin setup [--herdr] [--editor zed|winc] [--fzf-only | --lazygit-only]\n"
+          . "       rex-plugin unset [--herdr]\n"
+          . "Omit --editor to open each file with its system default app.\n";
 my $command = shift // '';
 if ($command eq '--help' || $command eq 'help') { print $usage; exit 0 }
-my $herdr = grep { $_ eq '--herdr' } @ARGV;
-@ARGV = grep { $_ ne '--herdr' } @ARGV;
-my $only = shift // '';
-die $usage if @ARGV || $herdr > 1 || !($command eq 'setup' && $only =~ /^(?:--(?:fzf|lazygit)-only)?$/
-                          || $command eq 'unset' && !$only);
+die $usage unless $command eq 'setup' || $command eq 'unset';
+my ($herdr, $only, $editor) = (0, '', 'default');
+while (@ARGV) {
+    my $arg = shift;
+    if ($arg eq '--herdr' && !$herdr) { $herdr = 1; next }
+    die $usage unless $command eq 'setup';
+    if (!$only && $arg =~ /^--(?:fzf|lazygit)-only\z/) { $only = $arg; next }
+    if ($editor eq 'default' && $arg =~ /^--editor(?:=(.*))?\z/) {
+        $editor = $1 // shift // '';
+        die "Expected --editor zed or --editor winc.\n$usage" unless $editor =~ /^(?:zed|winc)\z/;
+        next;
+    }
+    die $usage;
+}
+if ($editor ne 'default' && $only ne '--lazygit-only') {
+    warn "The $editor CLI is missing from PATH. Install it before opening files.\n"
+        unless grep { -f "$_/$editor" && -x _ } File::Spec->path;
+}
 
 sub rex_json {
     open my $pipe, '-|', 'rex', @_, '--json' or die "Cannot start Rex: $!\n";
@@ -42,7 +58,7 @@ my $module = "$opt/libexec/init.lua";
 $module = "$package/libexec/init.lua" unless -f $module;
 if ($herdr) {
     my $root = dirname($module);
-    exec $^X, "$root/herdr-setup", $root, $command, $only;
+    exec $^X, "$root/herdr-setup", $root, $command, $only, $editor;
     die "Cannot start Herdr setup: $!\n";
 }
 my $config = $ENV{REX_CONFIG} || ($ENV{XDG_CONFIG_HOME} || "$ENV{HOME}/.config") . '/rex/init.lua';
@@ -75,7 +91,10 @@ if ($command eq 'setup') {
     die "Missing $module\n" unless -f $module;
     $keys{'alt+f'} = 'rex_plugin_fzf' unless $only eq '--lazygit-only';
     $keys{'alt+g'} = 'rex_plugin_lazygit' unless $only eq '--fzf-only';
-    my $options = $only eq '--fzf-only' ? 'lazygit=false' : $only ? 'fzf=false' : '';
+    my @options;
+    push @options, $only eq '--fzf-only' ? 'lazygit=false' : 'fzf=false' if $only;
+    push @options, qq{editor="$editor"} if $editor ne 'default' && $only ne '--lazygit-only';
+    my $options = join(', ', @options);
     my $load = "dofile(" . encode_json(decode_utf8($module)) . ").setup{$options}";
     $body = $before . join($newline, "$start $mode >>>", $load, $end, '') . $after;
 } else {

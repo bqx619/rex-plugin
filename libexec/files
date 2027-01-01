@@ -32,7 +32,7 @@ if [ "${REX_PLUGIN_EXTENDED:-0}" = 1 ]; then
   detail='footer:247,separator:236,scrollbar:240'
 fi
 tools="fzf perl"
-if [ -z "${REX_PLUGIN_SSH:-}" ]; then tools="$tools glow xan bat fd zed"; fi
+if [ -z "${REX_PLUGIN_SSH:-}" ]; then tools="$tools glow xan bat fd"; fi
 for tool in $tools; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "Missing $tool on the pane host. Install it and check PATH." >&2
@@ -64,7 +64,7 @@ if [ -n "${REX_PLUGIN_SSH:-}" ]; then
     export SHELL=/bin/sh
     find . \( -name .git -o -name node_modules -o -name target -o -name .venv \) -prune \
       -o -type f -print0 | fzf --color="$colors" --read0 --layout=reverse --prompt='Files › ' \
-      --header='Enter open in Zed · Esc close' \
+      --header='Enter open · Esc close' \
       --preview='exec /bin/sh "$REX_PLUGIN_DIR/preview" {}' --preview-window=right,60%,wrap \
       --bind='enter:execute(/bin/sh "$REX_PLUGIN_DIR/edit" {})+abort' || [ "$?" -eq 130 ]
     exit

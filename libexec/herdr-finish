@@ -5,6 +5,11 @@ use strict;
 use warnings;
 use JSON::PP qw(decode_json);
 use Encode qw(encode_utf8);
+use File::Basename qw(basename);
+use File::Copy qw(copy);
+use File::Path qw(make_path);
+use File::Temp qw(tempdir);
+use FindBin qw($Bin);
 
 my ($address, $mode) = @ARGV;
 $ENV{PATH} .= ":$ENV{HOME}/.local/bin";
@@ -43,22 +48,38 @@ exit unless defined $file && length $file && $terminal->{state} eq 'finished';
 my $cwd = $terminal->{cwd};
 die "Invalid remote path\n" if $cwd !~ m{^/} || $file =~ m{^/|(?:^|/)\.\.?(?:/|$)|\0};
 
+$mode //= 'default';
+if ($mode eq 'default') {
+    # hc file read is text-only. Stream the exact bytes into a unique download
+    # so the default application sees the original name and extension.
+    my $downloads = "$ENV{HOME}/Downloads";
+    make_path($downloads) unless -d $downloads;
+    my $dir = tempdir('rex-plugin-XXXXXXXX', DIR => $downloads);
+    my $copy = "$dir/" . encode_utf8(basename($file));
+    open my $out, '>', $copy or die "Cannot create $copy: $!\n";
+    # hc exec truncates stdout at 8 MiB even on a successful exit.
+    my ($chunk, $index, $ok) = (4 * 1024 * 1024, 0, 1);
+    while ($ok) {
+        $ok = open(my $pipe, '-|', 'hc', 'exec', '--on', $machine, '--cwd', encode_utf8($cwd),
+                   '--', 'dd', 'if=./' . encode_utf8($file), "bs=$chunk", "skip=$index", 'count=1');
+        last unless $ok;
+        $ok = copy($pipe, $out);
+        $ok = close($pipe) && $ok;
+        last if -s $out < ++$index * $chunk;
+    }
+    unless (close($out) && $ok) {
+        unlink $copy;
+        rmdir $dir;
+        die "Herdr could not download the selected file\n";
+    }
+    exec 'open', $copy;
+    die "Cannot open the downloaded file: $!\n";
+}
+
 # Only the local machine registry supplies the SSH destination. A custom
 # --via transport needs a matching SSH alias for the desktop editor.
 my ($host) = grep { $_->{name} eq $machine } @{hc('machine', 'ls')->{machines}};
 die "Unknown Herdr machine\n" unless $host;
 my $target = $host->{via} ? $machine : $host->{target};
-$target =~ s{^ssh://}{};
-die "Invalid SSH endpoint\n" unless $target =~
-    /\A(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\@)?(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*|\[[a-fA-F0-9:.]+\])(?::[0-9]+)?\z/;
-
-sub url {
-    my $path = encode_utf8(shift);
-    $path =~ s{([^A-Za-z0-9/._~-])}{sprintf("%%%02X", ord($1))}ge;
-    return "ssh://$target$path";
-}
-
-my $project = url($cwd);
-$cwd =~ s{/$}{};
-exec 'zed', '--', $project, url("$cwd/$file");
-die "Cannot start Zed: $!\n";
+exec "$Bin/open-ssh", $mode, $target, encode_utf8($cwd), encode_utf8($file);
+die "Cannot start the editor relay: $!\n";

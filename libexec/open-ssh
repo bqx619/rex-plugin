@@ -1,0 +1,51 @@
+#!/usr/bin/env perl
+# Called on the configuration host. Arguments are bytes, including UTF-8 paths.
+use strict;
+use warnings;
+use JSON::PP qw(decode_json);
+
+my ($editor, $target, $cwd, $file, $server) = @ARGV;
+if ($editor eq 'rex-winc') {
+    my $block = $file;
+    my @cli = ('rex', '--autostart=false');
+    push @cli, '-S', $server if length $server;
+    # Wait on this block only, with no polling. A forced close ends the wait.
+    open my $wait, '-|', @cli, 'wait', $block, '--json' or die "Cannot wait for Rex: $!\n";
+    my $event = <$wait>;
+    close $wait;
+    exit unless defined $event;
+    my $exit = eval { decode_json($event) };
+    exit unless defined $exit->{exit_code};
+    my $record = '';
+    if (!$exit->{exit_code} && open(my $fh, '-|', @cli, 'capture', '-b', $block, '--unwrap', '--trim')) {
+        while (<$fh>) { $record = $_ if /\S/ }
+        $record = '' unless close $fh;
+    }
+    system(@cli, 'block', 'close', $block);
+    exit unless $record =~ /\Arex-plugin-winc:((?:[a-f0-9]{2})+):end\n?\z/;
+    $file = pack('H*', $1);
+    $editor = 'winc';
+}
+
+die "Invalid editor\n" unless $editor eq 'winc' || $editor eq 'zed';
+die "Invalid remote path\n" if $cwd !~ m{^/} || !length($file) || $file =~ m{^/|(?:^|/)\.\.?(?:/|$)|\0};
+$target =~ s{^ssh://}{};
+die "Invalid SSH endpoint\n" unless $target =~
+    /\A(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\@)?(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*|\[[a-fA-F0-9:.]+\])(?::[0-9]+)?\z/;
+
+sub url {
+    my $path = shift;
+    $path =~ s{([^A-Za-z0-9/._~-])}{sprintf("%%%02X", ord($1))}ge;
+    return "ssh://$target$path";
+}
+
+my $project = url($cwd);
+$cwd =~ s{/$}{};
+my $selected = url("$cwd/$file");
+# Winc uses a line suffix to distinguish a remote file from a folder.
+if ($editor eq 'winc') {
+    exec 'winc', $project, "$selected:1";
+} else {
+    exec 'zed', '--', $project, $selected;
+}
+die "Cannot start $editor: $!\n";

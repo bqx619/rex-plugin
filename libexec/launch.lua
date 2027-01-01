@@ -79,7 +79,15 @@ local function finder_palette(pane)
   return shade and shade ~= "12/12/12" and "1" or "0"
 end
 
-return function(root, ctx, name, tool, aliases)
+local function local_path()
+  local path = os.getenv("PATH")
+  local login = assert(rex.exec.login_path())
+  return path and (path .. ":" .. login) or login
+end
+
+return function(root, ctx, name, tool, aliases, editor)
+  -- Older shortcut registrations call the launcher without an editor.
+  editor = editor or "default"
   local source = source_block(ctx)
   local pane = assert(rex.block(ctx.block_id, terminal))
   local dir = assert(pane:list_dir{ path = "", files = true, limit = 1 })
@@ -89,14 +97,16 @@ return function(root, ctx, name, tool, aliases)
     cwd = dir.path, shell = "none", login = false,
     exit = { on_completion = true },
   }
+  local target
   if ctx.server or source.host then
-    local target = tool == "fzf" and ssh_target(ctx, source, aliases) or ""
-    options.command = remote_command(root, tool, dir.path, target)
+    -- The default opener transfers a file through Rex, without SSH.
+    if tool == "fzf" then
+      target = editor == "default" and "remote" or ssh_target(ctx, source, aliases)
+    end
+    options.command = remote_command(root, tool, dir.path, target or "")
   else
-    local path = os.getenv("PATH")
-    local login = assert(rex.exec.login_path())
     options.env = {
-      PATH = path and (path .. ":" .. login) or login,
+      PATH = local_path(),
       REX_PLUGIN_SSH = false,
       REX_PLUGIN_LIVE = "1",
     }
@@ -107,9 +117,12 @@ return function(root, ctx, name, tool, aliases)
   if tool == "fzf" then
     options.env = options.env or {}
     options.env.REX_PLUGIN_EXTENDED = finder_palette(pane)
+    options.env.REX_PLUGIN_EDITOR = editor
   end
 
-  return assert(rex.session.new_layer{
+  local relay = target and editor == "winc"
+  if relay then options.exit.on_completion = false end
+  local layer = assert(rex.session.new_layer{
     window_id = source.window_id,
     bounds = { 0.05, 0.05, 0.90, 0.90 },
     focus = true,
@@ -120,4 +133,17 @@ return function(root, ctx, name, tool, aliases)
       options = options,
     },
   })
+  if relay then
+    -- Winc accepts SSH projects through its local CLI. Keep the finished
+    -- terminal just long enough for the Mac to read the selection and close it.
+    local id = layer.block_ids[1]
+    local handle, err = rex.exec.start(
+      { root .. "/open-ssh", "rex-winc", target, dir.path, id, ctx.server or "" },
+      { detach = true, env = { PATH = local_path() } })
+    if not handle then
+      rex.call("block.close", { block_id = id, session_id = ctx.session_id })
+      error(err, 0)
+    end
+  end
+  return layer
 end

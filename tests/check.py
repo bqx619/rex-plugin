@@ -182,6 +182,10 @@ def check_rex(tmp, repo):
     editor = tools / "zed"
     editor.write_text('#!/bin/sh\nprintf "%s\\0" "$@" > "$HOME/selected"\n')
     editor.chmod(0o755)
+    for name in ("open", "winc"):
+        stub = tools / name
+        stub.write_text(editor.read_text().replace("/selected", "/" + name + "-args"))
+        stub.chmod(0o755)
     env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", TMPDIR=str(tmp), XDG_CACHE_HOME=str(tmp / "cache"),
                VISUAL="false", EDITOR="false", HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / "config"),
                XDG_STATE_HOME=str(tmp / "state"))
@@ -247,11 +251,14 @@ def check_rex(tmp, repo):
         rex("config", "reload")
         plugin("setup")
         installed = config.read_text()
+        for flags in [("--editor",), ("--editor", "vim"), ("--editor=winc", "--editor", "zed")]:
+            failed = subprocess.run([cli, "setup", *flags], env=env, capture_output=True, timeout=5)
+            assert failed.returncode and config.read_text() == installed
         plugin("setup")
         assert config.read_text() == installed
         plugin("unset")
         assert config.read_text() == original
-        plugin("setup")
+        plugin("setup", "--editor", "zed")
         print("PASS: setup, unset, independent activation, conflicts, rollback, preservation")
         keymap = query("keymap", "--json")
         assert not keymap["diagnostics"]
@@ -541,6 +548,22 @@ def check_rex(tmp, repo):
         assert selected.read_bytes().split(b"\0")[2] == bytes(repo / "src" / "inner folder" / "nested.rs")
         print("PASS: rapid selection, completed large preview, jump and Enter from both layouts")
 
+        # Explicit editor selection is replaced by the system opener on plain setup.
+        for args, name in [(("--editor=winc",), "winc"), ((), "open")]:
+            plugin("setup", *args)
+            files = launch("alt+f")
+            visible("Files ›")
+            rex("send", "-b", files, "touch")
+            visible("SparklingQuartz")
+            if name == "winc":
+                press("tab")
+                visible("Esc/Tab back")
+            close(files, "enter")
+            prefix = [b"--", bytes(repo)] if name == "winc" else []
+            assert (tmp / (name + "-args")).read_bytes().split(b"\0") == [
+                *prefix, bytes(next(repo.glob("*.MD"))), b""]
+        print("PASS: Winc project and file, reset to system opener")
+
         git = launch("alt+g")
         eventually(lambda: "sample repo" in capture(git), "wrong LazyGit repository")
         check_git_theme(git)
@@ -618,17 +641,24 @@ def check_rex(tmp, repo):
 
         for option, key, text, version in [("--fzf-only", "alt+f", "Files ›", "2"),
                                            ("--lazygit-only", "alt+g", "sample repo", "3")]:
-            plugin("setup", option)
+            flags = ["--editor", "winc"] if key == "alt+f" else []
+            plugin("setup", option, *flags)
             saved = config.read_bytes()
             assert bytes(opt / "libexec/init.lua") in saved
             previous = query("keymap", "--json")
             assert [b["keys"] for b in previous["bindings"]] == [[key]]
             loads.write_text("")
             upgrade(version)
-            for _ in range(2):
+            for attempt in range(2):
                 block = launch(key)
                 eventually(lambda: text in capture(block), "failed to open after upgrade")
-                close(block, "esc")
+                if flags and attempt == 1:
+                    rex("send", "-b", block, "nested.rs")
+                    eventually(lambda: "fn sample" in capture(block), "no code after upgrade")
+                    close(block, "enter")
+                    assert (tmp / "winc-args").read_bytes().split(b"\0")[2].endswith(b"/nested.rs")
+                else:
+                    close(block, "esc")
             assert loads.read_text().split() == [version], "must load once per upgrade"
             assert config.read_bytes() == saved and query("keymap", "--json") == previous
         plugin("setup")
@@ -755,11 +785,44 @@ def check_rex(tmp, repo):
         stub = relay / "rex"
         stub.write_text(editor.read_text())
         stub.chmod(0o755)
-        args_env = dict(peer_env, PATH=f"{relay}:{peer_env['PATH']}", REX_PLUGIN_SSH="dev@my-alias:2222")
+        args_env = dict(peer_env, PATH=f"{relay}:{peer_env['PATH']}", REX_PLUGIN_SSH="dev@my-alias:2222",
+                        REX_PLUGIN_EDITOR="zed")
         output(LIB / "edit", target.name, env=args_env, cwd=workspace)
         urls = ["zed://ssh/dev@my-alias:2222" + quote(str(path)) for path in (workspace, target)]
         assert (remote / "selected").read_bytes().decode().split("\0") == [
             "--autostart=false", "open", *urls, ""]
+        output(LIB / "edit", target.name, env=dict(args_env, REX_PLUGIN_EDITOR="default"), cwd=workspace)
+        assert (remote / "selected").read_bytes().decode().split("\0") == [
+            "--autostart=false", "open", str(target), ""]
+        plugin("setup", "--fzf-only", "--editor", "winc")
+        local_result = tmp / "winc-args"
+        local_result.unlink()
+        files = launch("alt+f", workspace)
+        visible("RemoteQuartz")
+        close(files, "esc")
+        assert not local_result.exists()
+        files = launch("alt+f", workspace)
+        visible("RemoteQuartz")
+        press("tab")
+        visible("Esc/Tab back")
+        close(files, "enter")
+        eventually(local_result.exists, "Winc did not open on the configuration host")
+        assert local_result.read_bytes().decode().split("\0") == [
+            "ssh://dev@my-alias:2222" + quote(str(workspace)),
+            "ssh://dev@my-alias:2222" + quote(str(target)) + ":1", ""]
+        # A multi-line selection record must survive a narrow Rex split.
+        deep = workspace / ("a" * 190) / ("b" * 190) / ("c" * 190) / "deep.txt"
+        deep.parent.mkdir(parents=True)
+        deep.write_text("DeepQuartz\n")
+        local_result.unlink()
+        files = launch("alt+f", workspace)
+        visible("Files ›")
+        rex("send", "-b", files, "deep.txt")
+        visible("DeepQuartz")
+        close(files, "enter")
+        eventually(local_result.exists, "long Winc path was truncated")
+        assert local_result.read_bytes().decode().split("\0")[1] == "ssh://dev@my-alias:2222" + quote(str(deep)) + ":1"
+        print("PASS: Rex remote default, Zed and Winc, including full preview and long SSH paths")
         rex("kill", sid)
         print("PASS: second Rex host, host routing, Zed SSH URLs, remote Esc and forced close")
     finally:

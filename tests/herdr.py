@@ -45,6 +45,16 @@ def check(tmp):
         assert (mods / f"rex-plugin-{tool}/main.js").samefile(ROOT / "libexec/herdr.js")
     cli("setup")
     assert keys.read_bytes() == configured
+    settings = mods / "rex-plugin-fzf/plugin.js"
+    initial = settings.read_bytes()
+    cli("setup", "--editor", "winc")
+    assert 'editor = "winc"' in settings.read_text()
+    cli("setup", "--editor=zed")
+    assert 'editor = "zed"' in settings.read_text()
+    cli("setup", "--editor", "other", ok=False)
+    assert 'editor = "zed"' in settings.read_text()
+    cli("setup")
+    assert settings.read_bytes() == initial and keys.read_bytes() == configured
     cli("setup", "--fzf-only")
     assert not (mods / "rex-plugin-lazygit").exists()
     cli("setup", "--lazygit-only")
@@ -72,10 +82,15 @@ def check(tmp):
     print("PASS: independent Herdr setup, conflicts, failed checks and cleanup")
 
     stub("zed", r'''printf '%s\0' "$@" > "$HOME/args"''')
+    stub("winc", r'''printf '%s\0' "$@" > "$HOME/winc-args"''')
+    stub("open", r'''printf '%s' "$1" > "$HOME/open-path"''')
     stub("hc", '''case "$1" in
       get) cat "$HOME/details" ;;
       machine) cat "$HOME/machines" ;;
       label) printf '%s' "$3" > "$HOME/label" ;;
+      exec) test "$2" = --on && test "$3" = peer && test "$4" = --cwd
+            test "$6" = -- && test "$7" = dd
+            shift 7; cd "$HOME"; exec dd "$@" 2>/dev/null ;;
       rm) echo '{}' ;;
       *) exit 2 ;;
     esac''')
@@ -92,10 +107,19 @@ def check(tmp):
         host["via"] = via
         (tmp / "machines").write_text(json.dumps({"machines": [host]}))
         (tmp / "details").write_text(json.dumps(dict(cwd=cwd, state="finished", labels=labels)))
-        subprocess.run(relay, env=env, check=True)
+        subprocess.run([*relay, "zed"], env=env, check=True)
         base = "ssh://" + ("peer" if via else host["target"]) + quote(cwd)
         assert (tmp / "args").read_bytes().decode().split("\0") == ["--", base, base + "/" + quote(name), ""]
+        subprocess.run([*relay, "winc"], env=env, check=True)
+        assert (tmp / "winc-args").read_bytes().decode().split("\0") == [
+            base, base + "/" + quote(name) + ":1", ""]
         (tmp / "args").unlink()
+    binary = b"\x00\x01\xff\n" * (1024 * 1024) + b"second" * 800000 + b"end"
+    (tmp / name).write_bytes(binary)
+    subprocess.run(relay, env=env, check=True)
+    copy = Path((tmp / "open-path").read_text())
+    assert copy.name == name and copy.parent.parent == tmp / "Downloads"
+    assert copy.read_bytes() == binary
     labels["rex-plugin.file"] = "../other"
     (tmp / "details").write_text(json.dumps(dict(cwd=cwd, state="finished", labels=labels)))
     assert subprocess.run(relay, env=env, capture_output=True).returncode != 0

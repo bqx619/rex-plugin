@@ -3,14 +3,16 @@ import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { checking, closeOverlay, exec, focused, hc, notify, openOverlay, props,
          readTextFile, spaces, theme } from "herdr";
-import { root, tool } from "./plugin.js";
+import * as settings from "./plugin.js";
 
+const { root, tool, editor = "default" } = settings;
 const finder = tool === "fzf";
 const title = finder ? "Find Files" : "LazyGit";
 
 function localCommand() {
   return finder
-    ? ["/usr/bin/env", "REX_PLUGIN_SSH=", "REX_PLUGIN_LIVE=1", "REX_PLUGIN_EXTENDED=0", root + "/files"]
+    ? ["/usr/bin/env", "REX_PLUGIN_SSH=", "REX_PLUGIN_LIVE=1", "REX_PLUGIN_EXTENDED=0",
+       "REX_PLUGIN_EDITOR=" + editor, root + "/files"]
     : ["lazygit", "--override-config-file", root + "/lazygit.yml"];
 }
 
@@ -83,7 +85,7 @@ export default class Popup extends View {
     if (!this.address) return;
     // Herdr lets an exec started during close finish after the view is gone.
     if (finder && this.address.includes("/"))
-      await exec(root + "/herdr-finish", [this.address]);
+      await exec(root + "/herdr-finish", [this.address, editor]);
     else
       await hc(["kill", this.address]);
   }

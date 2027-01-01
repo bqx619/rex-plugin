@@ -10,7 +10,7 @@ use File::Path qw(make_path);
 use File::Temp qw(tempdir tempfile);
 use JSON::PP qw(decode_json encode_json);
 
-my ($root, $command, $only) = @ARGV;
+my ($root, $command, $only, $editor) = @ARGV;
 my $home = $ENV{HERDR_APP_HOME} || "$ENV{HOME}/.config/herdr-app";
 my $path = "$home/keys.json";
 my $setup = $command eq 'setup';
@@ -81,17 +81,29 @@ $updated = $json->pretty->encode($keys)
 
 my $mods = "$home/mods";
 my $stage = tempdir('.rex-plugin-XXXXXXXX', DIR => $home, CLEANUP => 1);
-my (@install, @remove);
+my (@install, @remove, @update);
 for my $tool (sort keys %key) {
     my $name = "rex-plugin-$tool";
     my $dir = "$mods/$name";
     my $link = "$root/herdr.js";
+    my $settings = 'export const root = ' . $json->encode(decode_utf8($root)) . qq{, tool = "$tool"};
+    $settings .= qq{, editor = "$editor"} if $tool eq 'fzf' && $editor ne 'default';
+    $settings .= ";\n";
     if (-e $dir || -l $dir) {
         my $owned = !-l $dir && -f "$dir/.rex-plugin" && (readlink("$dir/main.js") // '') eq $link;
         die "Refusing to overwrite $dir\n" if !$owned && $want{$tool};
         next unless $owned;
         if ($want{$tool}) {
             system('herdr-app', 'check', $dir) == 0 or die "Herdr check failed for $name\n";
+            next unless $tool eq 'fzf';
+            my $old = read_file("$dir/plugin.js");
+            next if $old eq $settings;
+            my $manifest = read_file("$dir/.rex-plugin");
+            my $files = decode_json($manifest);
+            die "Preserving edited $dir/plugin.js\n" unless sha256_hex($old) eq $files->{'plugin.js'};
+            $files->{'plugin.js'} = sha256_hex($settings);
+            push @update, ["$dir/plugin.js", $old, $settings],
+                          ["$dir/.rex-plugin", $manifest, encode_json($files)];
         } else {
             my $files = decode_json(read_file("$dir/.rex-plugin"));
             for my $file (qw(plugin.js mod.json gpui-kit.d.ts jsconfig.json)) {
@@ -104,8 +116,7 @@ for my $tool (sort keys %key) {
         my $new = "$stage/$name";
         mkdir $new or die "mkdir: $!\n";
         symlink $link, "$new/main.js" or die "symlink: $!\n";
-        write_file("$new/plugin.js", 'export const root = ' . $json->encode(decode_utf8($root))
-            . qq{, tool = "$tool";\n});
+        write_file("$new/plugin.js", $settings);
         write_file("$new/mod.json", encode_json({place => 'none', title => $title{$tool},
             overlay => {width => 280, height => 36}}) . "\n");
         system('herdr-app', 'check', $new) == 0 or die "Herdr check failed for $name\n";
@@ -124,7 +135,7 @@ if ($updated ne $raw) {
     chmod((stat($path))[2] & 0777, $temp) or die "chmod: $!\n";
 }
 make_path($mods) if @install;
-my @added;
+my (@added, @changed);
 eval {
     for my $name (@install) {
         rename "$stage/$name", "$mods/$name" or die "Cannot install $name: $!\n";
@@ -132,10 +143,18 @@ eval {
     }
     die "Herdr keys changed concurrently\n"
         if $exists != (-f $path ? 1 : 0) || ($exists && read_file($path) ne $raw);
+    for my $entry (@update) {
+        my ($file, $old, $new) = @$entry;
+        die "Herdr settings changed concurrently\n" unless read_file($file) eq $old;
+        write_file("$stage/update", $new);
+        rename "$stage/update", $file or die "Cannot update $file: $!\n";
+        push @changed, $entry;
+    }
     rename $temp, $path or die "Cannot replace $path: $!\n" if defined $temp;
     1;
 } or do {
     my $error = $@;
+    write_file($_->[0], $_->[1]) for reverse @changed;
     rename "$mods/$_", "$stage/$_" for @added;
     die $error;
 };

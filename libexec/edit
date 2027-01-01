@@ -4,14 +4,35 @@ set -eu
 case "$1" in /*) file=$1 ;; *) file=${PWD%/}/${1#./} ;; esac
 [ -f "$file" ] || { echo 'File unavailable' >&2; exit 1; }
 
+editor=${REX_PLUGIN_EDITOR:-default}
+case "$editor" in default|zed|winc) ;; *) echo "Unknown file opener" >&2; exit 1 ;; esac
+
 if [ -z "${REX_PLUGIN_SSH:-}" ]; then
-  exec zed -- "$PWD" "$file"
+  if [ "$editor" = default ]; then
+    if command -v open >/dev/null; then exec open "$file"; fi
+    exec xdg-open "$file"
+  fi
+  if ! command -v "$editor" >/dev/null 2>&1; then
+    echo "Missing $editor on PATH. Install its CLI or run setup without --editor." >&2
+    if [ -t 0 ]; then printf 'Press Enter to return.'; read -r _ || :; fi
+    exit 1
+  fi
+  exec "$editor" -- "$PWD" "$file"
 fi
 
 if [ "${REX_PLUGIN_HERDR:-}" = 1 ]; then
   # Return only the relative path. The client owns the SSH target and project root.
   exec hc label "${HC_TERMINAL_ID:?}" "rex-plugin.file=${1#./}" >/dev/null
 fi
+
+case "$editor" in
+  default) exec rex --autostart=false open "$file" ;;
+  winc)
+    # Send one concealed record after fzf leaves the alternate screen. Terminal
+    # titles are limited to 1024 bytes. Hex keeps control bytes out of the stream.
+    exec perl -e 'printf "\r\n\e[8mrex-plugin-winc:%s:end\e[0m\r\n", unpack("H*", $ARGV[0])' -- "${1#./}"
+    ;;
+esac
 
 # A remote shell cannot launch the desktop CLI. Ask the Rex client to open the
 # project and then the selected path through Zed's SSH URL handler.
