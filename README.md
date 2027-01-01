@@ -23,7 +23,7 @@ Code and Markdown use the same colors for keywords, functions, strings and numbe
 
 ## Install
 
-Install on the Mac running the desktop app. For Rex, put `rex` on your PATH. Tested on macOS with Rex Server `1.1.0-preview.5`, fzf `0.77.0` and Homebrew 7. For Herdr only, replace the final command with `rex-plugin setup --herdr`.
+**No editor or editor CLI is required for installation or default setup.** Install on the Mac running the desktop app. For Rex, put `rex` on your PATH. For Herdr only, replace the final command with `rex-plugin setup --herdr`.
 
 ```sh
 brew tap bqx619/tap
@@ -32,7 +32,7 @@ brew install bqx619/tap/rex-plugin
 rex-plugin setup
 ```
 
-On older Homebrew versions without `brew trust`, skip that line. The formula installs fzf, fd, LazyGit, Glow, xan and bat. Files open with their system default applications unless you [choose an editor](#opening-files).
+On older Homebrew versions without `brew trust`, skip that line. The formula installs fzf, fd, LazyGit, Glow, xan and bat. Enter opens each file in its system default application. You can [choose an editor](#opening-files) later without reinstalling.
 
 ## Herdr desktop
 
@@ -50,11 +50,11 @@ This targets the desktop app's [mods and keyboard settings](https://github.com/h
 - Setup checks the mods with `herdr-app check`, refuses shortcut conflicts and uses the app's live reload. It manages two personal mods and entries in `keys.json` under `$HERDR_APP_HOME` (default `~/.config/herdr-app`). Herdr treats modified key files as personal on app upgrades. Unset restores the original default bytes when no other edits intervene.
 - Use `brew upgrade` normally. The mods link to the Homebrew `opt` path. Open a new popup for the updated helpers.
 
-For a remote Herdr space, install the terminal tools on that machine and make `hc` available there. The plugin sends temporary helpers through herdr-core. Enter returns the selected path to the Mac. The system opener downloads a copy using `hc exec` and `dd`. For Zed or Winc, the local Herdr machine registry supplies the SSH destination. For a custom `hc machine add --via` connection, configure a matching SSH alias using the machine name.
+For a remote Herdr space, install the terminal tools on that machine and make `hc` available there. The plugin sends temporary helpers through herdr-core. Enter returns the selected path to the Mac. The system opener downloads a copy using `hc exec` and `dd`. For optional SSH editing, the local Herdr machine registry supplies the destination. For a custom `hc machine add --via` connection, configure a matching SSH alias using the machine name.
 
 ## Upgrade
 
-Once the shortcuts are configured, run `brew upgrade` as usual, or `brew upgrade bqx619/tap/rex-plugin` to upgrade just this formula. Open a new finder or LazyGit block to use the update. Configurations from v0.9.1 or earlier use the new system default. To keep the previous behavior, run setup once with `--editor zed` and any previous tool or app flags.
+Once the shortcuts are configured, run `brew upgrade` as usual, or `brew upgrade bqx619/tap/rex-plugin` to upgrade just this formula. Open a new finder or LazyGit block to use the update. Configurations from v0.9.1 or earlier use the system default. To keep a specific editor, [choose it during setup](#opening-files).
 
 The shortcuts check Homebrew's `opt` link on launch and load the new Lua code once when the target changes. This works for local and remote panes, preserves single-tool selections and SSH aliases, and needs no background process. Leave `setup` for initial configuration or changing which tools are enabled.
 
@@ -119,7 +119,7 @@ Homebrew prepares the bat theme and syntax cache during installation. On a remot
 
 ## Opening files
 
-Choose one setup command for each app. Enter and double-click use that choice in both the tree and full preview. The choice applies to the finder only. It does not change file associations or the Git editor.
+The editor integrations are optional. Choose one setup command for each app. Enter and double-click use that choice in both the tree and full preview. The choice applies to the finder only. It does not change file associations or the Git editor.
 
 | Open with | Rex | Herdr desktop |
 | --- | --- | --- |
@@ -149,6 +149,8 @@ rex_plugin_ssh = {
 ```
 
 ## Development
+
+Tested on macOS with Rex Server `1.1.0-preview.5`, fzf `0.77.0` and Homebrew 7.
 
 `libexec/init.lua` registers the shortcuts and caches the launcher by installation directory. Keep its call to `launch.lua` compatible across releases. The launcher queries the source terminal block and creates a floating terminal through `session.new_layer`. Small scripts connect fzf to the renderers and editor. Run `rex config reload` after editing Lua in place in a checkout. The repository uses [these development guidelines](AGENTS.md) in Chinese.
 
